@@ -1,0 +1,200 @@
+# 星槎 · Xingcha
+
+星槎，出自晋代《博物志》：有人乘槎而去，直抵天河。取意「驶向星河的船」——
+一个独立运行的通用 agent，能力覆盖 Claude Code 的核心部分：读写文件、执行命令、
+搜索代码、抓取网页、维护待办、派发子代理、自动压缩上下文、保存/恢复会话。
+
+它不依赖 Claude Code，直接使用 **Anthropic Messages 协议** 调用模型。
+默认配置指向 DeepSeek 官方兼容端点 `https://api.deepseek.com/anthropic`，
+模型 `deepseek-flash` —— 与本机 Claude Code 使用的是同一接口。
+换成任何 Anthropic 兼容端点（官方 API、代理、网关）只需改 `config.toml`。
+
+## 快速开始
+
+```powershell
+git clone https://github.com/yhaozzz/xingcha.git
+cd xingcha
+
+# 仓库不含密钥：复制示例配置，填入你自己的 API Key
+Copy-Item config.example.toml config.toml
+
+uv sync
+
+# 交互式（显示「星槎」的中文大号字符画）
+uv run xingcha
+
+# 一次执行
+uv run xingcha "统计 src 目录下有多少个 py 文件，并输出最大的三个"
+
+# 自动放行所有操作（无人值守/批处理时用）
+uv run xingcha --yes "把 README 里的 TODO 段落改成英文"
+
+# 恢复最近的会话
+uv run xingcha --resume
+```
+
+启动字符画只在交互式终端显示：中文「星槎」使用内置的半块字符画（宋体渲染，
+薰衣草→冰蓝→薄荷渐变），按终端宽度自动选用大/小两版，不需要额外字体或图形库；
+换成其他文字则回退到 figlet 英文字体。开关和字体在 `[ui]` 里配置。
+
+## 配置
+
+`config.toml` 不在仓库中（已被 `.gitignore` 忽略）。先复制示例并填入你的密钥：
+
+```powershell
+Copy-Item config.example.toml config.toml
+```
+
+配置项：
+
+```toml
+[provider]
+base_url  = "https://api.deepseek.com/anthropic"
+api_key   = "sk-..."
+model     = "deepseek-flash"
+max_tokens = 8192
+
+[permissions]
+mode = "ask"   # ask | auto | deny
+
+[shell]
+program = "auto"   # auto | powershell | bash
+timeout = 120
+
+[ui]
+banner = true      # 启动时是否显示大字
+text   = "星槎"    # 中文大字使用内置字符画；换成其他文字回退到 figlet
+font   = "slant"   # figlet 回退字体：slant / big / standard / small / ansi_shadow / script / doom
+```
+
+优先级：命令行参数 > 环境变量 > 配置文件 > 默认值。
+环境变量：`XINGCHA_BASE_URL` / `XINGCHA_API_KEY` / `XINGCHA_MODEL`
+（旧的 `ASTRA_*` / `MYAGENT_*` 名字仍兼容），也接受
+`ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL`。
+
+> `base_url` 必须包含 `/anthropic` 后缀（DeepSeek 兼容层的路径规则）。
+> 遇到 401 时检查 `api_key`；遇到 404 时检查 `base_url` 是否完整。
+
+## 命令行
+
+```
+xingcha [任务...]                    交互式或单次执行
+  -c, --config PATH                指定配置文件
+  -m, --model NAME                 覆盖模型名
+      --base-url URL               覆盖接口地址
+      --permission ask|auto|deny   覆盖权限模式
+      --yes                        等价于 --permission auto
+      --resume [SESSION_ID]        恢复会话（默认最近一个）
+      --cwd DIR                    指定工作目录
+      --no-color                   关闭彩色输出
+```
+
+交互模式命令：`/help`、`/exit`、`/clear`、`/compact`、`/todos`。
+
+## 工具
+
+| 工具 | 作用 | 是否需要确认 |
+|---|---|---|
+| `read_file` | 按行读取文件（带行号） | 否 |
+| `write_file` | 写入/覆盖整个文件 | 是 |
+| `edit_file` | 精确字符串替换（改局部代码） | 是 |
+| `list_dir` | 列目录 | 否 |
+| `glob` | 按通配符找文件，如 `**/*.py` | 否 |
+| `grep` | 正则搜索文件内容 | 否 |
+| `bash` | 执行 shell 命令（Windows 下默认 PowerShell） | 是 |
+| `web_fetch` | 抓取网页并转成可读文本 | 否 |
+| `todo_write` | 维护任务清单 | 否 |
+| `task` | 派发子代理执行独立子任务 | 否（子代理内部操作仍受权限控制） |
+
+`bash` 对明显危险的操作（`rm -rf /`、格式化磁盘、关机等）做硬拦截，任何模式下都拒绝。
+
+## 权限模型
+
+- 默认 `ask`：写文件、改文件、执行命令前弹出 `y/n/a`（a = 本次会话内该工具全部放行）。
+- `auto`：不再询问，适合 `--yes` 批处理。
+- `deny`：只读模式，拒绝一切写操作和命令。
+- 非交互终端（如脚本管道）下，需要确认的操作默认拒绝，除非显式 `--yes`。
+
+## 上下文与会话
+
+- 每轮开始前估算 token，超过阈值（默认 12 万 × 0.85）自动把较早的对话压缩成摘要，
+  保留最近几条和原始任务，长任务不会撑爆上下文。
+- 每一轮后自动保存到 `~/.xingcha/sessions/<id>.json`，`--resume` 可继续。
+- 子代理（`task` 工具）跑在独立的临时会话里，只把结论回传给主代理，节省主上下文。
+
+## 目录结构
+
+```
+xingcha/
+├─ config.toml              # 本机配置（含密钥，gitignored）
+├─ config.example.toml
+├─ pyproject.toml
+├─ tests/                   # pytest 单元测试
+└─ src/xingcha/
+   ├─ cli.py                # 命令行入口 / REPL
+   ├─ config.py             # 配置加载与校验
+   ├─ errors.py             # 统一异常类型
+   ├─ util.py               # 共用小工具（截断等）
+   ├─ core/                 # 引擎
+   │  ├─ agent.py           # 主循环、工具调度、子代理
+   │  ├─ llm.py             # Anthropic 协议客户端（流式）
+   │  ├─ prompt.py          # 系统提示词
+   │  ├─ permissions.py     # 权限判定
+   │  ├─ compact.py         # 上下文压缩
+   │  └─ session.py         # 会话持久化
+   ├─ tools/                # 能力
+   │  ├─ __init__.py        # 包入口：导出注册表并加载内置工具
+   │  ├─ registry.py        # Tool 定义与注册装饰器
+   │  ├─ paths.py           # 路径解析助手
+   │  ├─ files.py           # read_file / write_file / edit_file
+   │  ├─ search.py          # list_dir / glob / grep
+   │  ├─ shell.py           # bash
+   │  ├─ web.py             # web_fetch
+   │  ├─ todo.py            # todo_write
+   │  └─ subagent.py        # task
+   └─ ui/                   # 终端呈现
+      ├─ console.py         # 输出、工具渲染、确认交互
+      ├─ banner.py          # 启动大字与渐变着色
+      └─ cjk_art.py         # 内嵌的「星槎」字符画
+```
+
+## 扩展：新增一个工具
+
+在 `src/xingcha/tools/` 新建一个模块（如 `my_tools.py`），用 `@tool` 注册，
+再在 `tools/__init__.py` 的导入列表里加上模块名即可：
+
+```python
+from .registry import tool
+
+@tool(
+    "my_tool",
+    "这个工具做什么，模型据此决定何时调用",
+    {"type": "object", "properties": {"x": {"type": "string"}}, "required": ["x"]},
+    read_only=True,   # 只读工具不触发权限确认
+)
+def my_tool(ctx, x: str) -> str:
+    return f"got {x}, cwd={ctx.cwd}"
+```
+
+`ctx` 上可用：`ctx.cwd`、`ctx.config`、`ctx.ui`、`ctx.session`、`ctx.llm`、
+`ctx.depth`、`ctx.spawn_subagent(description, prompt)`。
+
+## 测试
+
+`uv sync` 会安装 pytest（dev 组）。单元测试不联网，覆盖配置加载、文件工具
+（含 CRLF 保留）、搜索工具、权限模式和内置工具注册：
+
+```powershell
+uv run pytest
+```
+
+## 已知限制
+
+- 目前只支持 Anthropic Messages 协议（这也是 Claude Code 使用的协议）；
+  OpenAI 兼容端点可后续在 `core/llm.py` 增加适配。
+- 工具串行执行（一个 assistant 轮次里的多个 tool_use 依次运行）。
+- 暂无 MCP、hooks、TUI 界面。
+
+## License
+
+MIT

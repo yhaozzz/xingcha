@@ -1,0 +1,46 @@
+# 星槎（Xingcha）配置示例。
+# 复制为 config.toml 后填入真实值。config.toml 已被 .gitignore 忽略。
+#
+# 查找顺序：--config 指定 > 当前目录 config.toml > ~/.xingcha/config.toml
+# 覆盖优先级：命令行参数 > 环境变量 > 配置文件 > 内置默认值
+# 环境变量支持：XINGCHA_BASE_URL / XINGCHA_API_KEY / XINGCHA_MODEL
+#              （旧的 ASTRA_* / MYAGENT_* 名字仍兼容），
+#              以及 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL
+
+[provider]
+# Anthropic Messages 协议兼容端点（和 Claude Code 走的是同一种协议）。
+# DeepSeek 官方兼容层：
+base_url = "https://api.deepseek.com/anthropic"
+api_key = "sk-..."
+model = "deepseek-flash"
+max_tokens = 8192
+# temperature = 0.3
+# 认证头方式：auto = 同时带 x-api-key 和 Authorization: Bearer（默认）
+#            x-api-key = 只带 x-api-key
+#            bearer   = 带 Authorization: Bearer
+# auth_scheme = "auto"
+
+[agent]
+max_turns = 100            # 单次任务最多工具循环轮数
+max_context_tokens = 120000
+compact_ratio = 0.85       # 估算 token 超过 max_context_tokens 的该比例时自动压缩
+# system_prompt_extra = "追加到系统提示词的内容"
+
+[permissions]
+# ask  : 写文件和执行命令前询问（默认）
+# auto : 全部放行（等价于命令行 --yes）
+# deny : 拒绝所有写操作和命令执行，只允许只读工具
+mode = "ask"
+
+[shell]
+# auto | powershell | bash
+program = "auto"
+timeout = 120
+
+[ui]
+# 启动时的大字。text = "星槎" 时使用内置的中文半块字符画；
+# 改成其他文字会回退到下面的 figlet 英文字体。
+banner = true
+text = "星槎"
+# figlet 字体（仅在回退时使用）：slant / big / standard / small / ansi_shadow / script / doom
+font = "slant"
