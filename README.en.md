@@ -279,6 +279,8 @@ uv run pytest
   commands and workspace checks).
 - The TUI is an optional dependency (`uv sync --extra tui`) and is fairly
   basic.
+- The TUI renders Markdown; LaTeX is approximated with Unicode/code blocks
+  (not typeset), and assistant messages are rendered once generation finishes.
 
 ## License
 

@@ -245,6 +245,8 @@ uv run pytest
 - MCP 只实现 stdio 传输与 tools 能力，未实现 resources / prompts / HTTP 传输。
 - 暂无用户自定义 hooks（内部策略钩子已用于危险命令与工作区检查）。
 - TUI 是可选依赖（`uv sync --extra tui`），功能较基础。
+- TUI 会渲染 Markdown；LaTeX 公式转换为 Unicode / 代码块近似（不是 LaTeX 排版），
+  且助手消息在生成完成后整段渲染。
 
 ## License
 

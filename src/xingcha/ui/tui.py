@@ -29,6 +29,7 @@ from ..core.permissions import PermissionManager
 from ..core.session import Session
 from .banner import render_ascii
 from .console import describe
+from .markdown import render_assistant
 
 
 TEXT = "#334155"
@@ -80,7 +81,6 @@ class TuiUI:
     def __init__(self, app: "XingchaTUI"):
         self.app = app
         self._buffer: list[str] = []
-        self._buffered = 0
 
     def _write(self, content, style: str | None = None) -> None:
         try:
@@ -93,17 +93,13 @@ class TuiUI:
 
     def stream_text(self, text: str) -> None:
         self._buffer.append(text)
-        self._buffered += len(text)
-        if self._buffered >= 120:
-            self.flush_stream()
 
     def flush_stream(self) -> None:
         if not self._buffer:
             return
         text = "".join(self._buffer)
         self._buffer.clear()
-        self._buffered = 0
-        self._write(Text(text, style=ASSISTANT_STYLE))
+        self._write(render_assistant(text))
 
     def info(self, text: str) -> None:
         self.flush_stream()
@@ -335,12 +331,10 @@ class XingchaTUI(App):
 
     def write_log(self, content, style: str | None = None) -> None:
         log = self.query_one("#log", RichLog)
-        if isinstance(content, Text):
-            log.write(content)
-        elif style:
-            log.write(Text(str(content), style=style))
+        if isinstance(content, str):
+            log.write(Text(content, style=style) if style else content)
         else:
-            log.write(str(content))
+            log.write(content)
 
     def action_clear_log(self) -> None:
         self.query_one("#log", RichLog).clear()
