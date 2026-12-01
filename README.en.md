@@ -16,6 +16,21 @@ compatibility endpoint `https://api.deepseek.com/anthropic` with the
 Any Anthropic-compatible endpoint (official API, proxy, gateway) works by
 editing `config.toml`.
 
+## Benchmark
+
+![Xingcha vs Claude Code: five tasks](docs/five-task-comparison.png)
+
+Same `deepseek-flash`, five small deterministic tasks, both auto-approved:
+
+- Success: **5/5 vs 5/5**
+- Total prompt tokens: **106,806 vs 427,697 (≈4.0×)**
+- Turns: **32 vs 36**; output tokens are nearly equal (5,061 vs 4,972)
+
+The advantages are a lighter fixed context, cheaper long sessions and
+cache-friendly prompts; completion and turn counts match on these tasks.
+The fixtures are small and do not represent large repositories; see the
+[five-task report](docs/five-task-comparison.md).
+
 ## Quick start
 
 ```powershell

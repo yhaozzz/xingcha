@@ -11,6 +11,19 @@
 模型 `deepseek-flash` —— 与本机 Claude Code 使用的是同一接口。
 换成任何 Anthropic 兼容端点（官方 API、代理、网关）只需改 `config.toml`。
 
+## 实测对比
+
+![星槎 vs Claude Code：五任务实测](docs/five-task-comparison.png)
+
+同一 `deepseek-flash`、5 个确定性小任务、双方自动放行：
+
+- 完成度：**5/5 vs 5/5**
+- prompt token 合计：**106,806 vs 427,697（≈4.0×）**
+- 轮数：**32 vs 36**；输出 token 基本持平（5,061 vs 4,972）
+
+优势是固定上下文更轻、长会话成本更低、前缀缓存友好；在这批小任务上完成度和轮数不输。
+fixture 很小，不代表大型仓库；详见 [五任务实测](docs/five-task-comparison.md)。
+
 ## 快速开始
 
 ```powershell

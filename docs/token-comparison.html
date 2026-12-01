@@ -1,0 +1,607 @@
+<title>星槎 vs Claude Code</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6faf8;
+  --surface: #ffffff;
+  --wash: #f0f7f5;
+  --ink: #1f2937;
+  --muted: #64748b;
+  --faint: #94a3b8;
+  --border: #e2e8f0;
+  --grid: #edf2f1;
+  --accent: #0d9488;
+  --accent-ink: #0f766e;
+  --chip-bg: #ecfdf5;
+  --chip-ink: #0f766e;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: "IBM Plex Sans", "Segoe UI", "Noto Sans SC", system-ui, sans-serif;
+  --maxw: 1040px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0b1220;
+    --surface: #111a2b;
+    --wash: #0f1728;
+    --ink: #e5e7eb;
+    --muted: #94a3b8;
+    --faint: #64748b;
+    --border: #1f2a3a;
+    --grid: #1b2536;
+    --accent: #2dd4bf;
+    --accent-ink: #5eead4;
+    --chip-bg: #0f2e2b;
+    --chip-ink: #5eead4;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b1220;
+  --surface: #111a2b;
+  --wash: #0f1728;
+  --ink: #e5e7eb;
+  --muted: #94a3b8;
+  --faint: #64748b;
+  --border: #1f2a3a;
+  --grid: #1b2536;
+  --accent: #2dd4bf;
+  --accent-ink: #5eead4;
+  --chip-bg: #0f2e2b;
+  --chip-ink: #5eead4;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+.page {
+  max-width: var(--maxw);
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 48px 40px;
+}
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.eyebrow::before {
+  content: "";
+  width: 18px;
+  height: 1px;
+  background: var(--accent);
+}
+h1 {
+  margin: 16px 0 12px;
+  font-size: clamp(30px, 4.4vw, 46px);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+.lede {
+  max-width: 62ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 15.5px;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 32px 0 36px;
+}
+.stat {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.stat .value {
+  font-family: var(--mono);
+  font-size: 28px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.stat .value small {
+  font-size: 14px;
+  color: var(--muted);
+  margin-left: 2px;
+}
+.stat .label {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.stat.hero {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--wash);
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 22px 22px 18px;
+}
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.hint {
+  font-size: 12.5px;
+  color: var(--faint);
+}
+.chart {
+  margin-top: 18px;
+}
+.row {
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr) 84px;
+  grid-template-areas: "label track value";
+  align-items: center;
+  gap: 16px;
+  padding: 13px 6px;
+  border-radius: 8px;
+  outline: none;
+  cursor: default;
+}
+.row + .row {
+  border-top: 1px solid var(--grid);
+}
+.row:hover, .row:focus-visible {
+  background: var(--wash);
+}
+.row:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.label {
+  grid-area: label;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.label strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+.label .sub {
+  font-size: 12px;
+  color: var(--muted);
+}
+.chip {
+  align-self: flex-start;
+  margin-top: 3px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: var(--chip-ink);
+  background: var(--chip-bg);
+  border-radius: 999px;
+  padding: 1px 8px;
+  font-variant-numeric: tabular-nums;
+}
+.track {
+  grid-area: track;
+  position: relative;
+  height: 18px;
+  border-radius: 4px;
+  background-image: linear-gradient(to right, var(--grid) 1px, transparent 1px);
+  background-size: 25% 100%;
+  background-position: 0 0;
+  min-width: 0;
+}
+.bar {
+  height: 100%;
+  width: calc(var(--w) * 1%);
+  min-width: 3px;
+  background: var(--accent);
+  border-radius: 4px;
+}
+.value {
+  grid-area: value;
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.axis-row {
+  display: grid;
+  grid-template-columns: 196px minmax(0, 1fr) 84px;
+  gap: 16px;
+  padding: 2px 6px 0;
+}
+.axis {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.chart-note {
+  margin: 14px 0 0;
+  font-size: 12px;
+  color: var(--faint);
+}
+.table-wrap {
+  margin-top: 18px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+  min-width: 560px;
+}
+th, td {
+  padding: 11px 16px;
+  text-align: right;
+  white-space: nowrap;
+}
+th:first-child, td:first-child {
+  text-align: left;
+}
+thead th {
+  font-weight: 500;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+tbody tr + tr td {
+  border-top: 1px solid var(--grid);
+}
+td.num {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.section {
+  margin-top: 44px;
+}
+.section h2 {
+  margin-bottom: 14px;
+}
+.notes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 32px;
+}
+.note {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  min-width: 0;
+}
+.note strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.note p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+pre {
+  margin: 0 0 14px;
+  padding: 14px 16px;
+  background: var(--wash);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink);
+}
+code { font-family: var(--mono); }
+.tip {
+  position: fixed;
+  z-index: 20;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  font-size: 12px;
+  color: var(--ink);
+  min-width: 180px;
+}
+.tip .t-name { font-weight: 600; margin-bottom: 4px; }
+.tip .t-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.tip .t-line b { color: var(--ink); font-weight: 500; }
+.footer {
+  margin-top: 48px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--faint);
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.src { font-family: var(--mono); }
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (max-width: 760px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .row {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "label value" "track track";
+    row-gap: 7px;
+    padding: 12px 6px;
+  }
+  .axis-row { grid-template-columns: minmax(0, 1fr); }
+  .axis-row > .axis { grid-column: 1; }
+  .notes { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { scroll-behavior: auto !important; }
+}
+</style>
+
+<div class="page">
+  <header>
+    <div class="eyebrow">Token benchmark · 2026-12-01</div>
+    <h1>同一个问题，谁的上下文更轻</h1>
+    <p class="lede">
+      同一个问题、同一个模型 <span class="src">deepseek-flash</span>、各自新开会话。
+      比较首轮请求的 prompt token：系统提示、工具 schema 与用户消息的总和。
+    </p>
+    <div class="stats">
+      <div class="stat">
+        <div class="value">2,565</div>
+        <div class="label">星槎 · 首轮 prompt</div>
+      </div>
+      <div class="stat">
+        <div class="value">15,865</div>
+        <div class="label">Claude Code · 首轮 prompt</div>
+      </div>
+      <div class="stat hero">
+        <div class="value">≈6.2<small>×</small></div>
+        <div class="label">同题 prompt 差距</div>
+      </div>
+      <div class="stat">
+        <div class="value">95<small>%</small></div>
+        <div class="label">星槎首轮缓存命中</div>
+      </div>
+    </div>
+  </header>
+
+  <section class="card" aria-labelledby="chart-title">
+    <div class="card-head">
+      <h2 id="chart-title">首轮请求的 prompt token</h2>
+      <span class="hint">条形为合计；悬浮或用键盘聚焦查看拆分</span>
+    </div>
+    <div class="chart" id="chart">
+      <div class="row" tabindex="0"
+           data-name="星槎" data-round="同题 · 零工具"
+           data-new="134" data-cached="2431" data-total="2565" data-out="2">
+        <div class="label">
+          <strong>星槎</strong>
+          <span class="sub">同题 · 零工具</span>
+          <span class="chip">缓存 95%</span>
+        </div>
+        <div class="track"><div class="bar" style="--w:12.83" aria-label="星槎 prompt 2,565 token"></div></div>
+        <div class="value">2,565</div>
+      </div>
+      <div class="row" tabindex="0"
+           data-name="Claude Code" data-round="同题 · 零工具"
+           data-new="15865" data-cached="0" data-total="15865" data-out="2">
+        <div class="label">
+          <strong>Claude Code</strong>
+          <span class="sub">同题 · 零工具</span>
+          <span class="chip">缓存 0%</span>
+        </div>
+        <div class="track"><div class="bar" style="--w:79.33" aria-label="Claude Code prompt 15,865 token"></div></div>
+        <div class="value">15,865</div>
+      </div>
+      <div class="axis-row" aria-hidden="true">
+        <div class="axis"><span>0</span><span>5k</span><span>10k</span><span>15k</span><span>20k</span></div>
+      </div>
+    </div>
+    <p class="chart-note">
+      prompt 合计 = 新增输入 + 缓存命中。缓存命中仍然计费，DeepSeek 的缓存读取单价更低；
+      这里比较的是原始 token，不是最终账单。
+    </p>
+  </section>
+
+  <section class="section" aria-labelledby="table-title">
+    <h2 id="table-title">明细</h2>
+    <div class="table-wrap">
+      <table>
+        <caption class="sr-only">星槎与 Claude Code 同题请求的 token 使用明细</caption>
+        <thead>
+          <tr>
+            <th scope="col">场景</th>
+            <th scope="col">新增输入</th>
+            <th scope="col">缓存命中</th>
+            <th scope="col">Prompt 合计</th>
+            <th scope="col">缓存占比</th>
+            <th scope="col">输出</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>星槎 · 同题（零工具）</td>
+            <td class="num">134</td>
+            <td class="num">2,431</td>
+            <td class="num">2,565</td>
+            <td class="num">95%</td>
+            <td class="num">2</td>
+          </tr>
+          <tr>
+            <td>Claude Code · 同题（零工具）</td>
+            <td class="num">15,865</td>
+            <td class="num">0</td>
+            <td class="num">15,865</td>
+            <td class="num">0%</td>
+            <td class="num">2</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="chart-note">
+      参考：星槎带两次工具调用的两轮合计为 5,467 prompt token（新增 603 + 缓存 4,864）；
+      工具输出越多、会话越长，差距会缩小。
+    </p>
+  </section>
+
+  <section class="section" aria-labelledby="caveat-title">
+    <h2 id="caveat-title">读这几个数字时注意</h2>
+    <div class="notes">
+      <div class="note">
+        <strong>同题、同模型、各自新开会话</strong>
+        <p>两边都是 deepseek-flash，问题都是“只回复两个字：收到”。Claude Code 使用 headless 模式，直接从返回 JSON 里读 usage。</p>
+      </div>
+      <div class="note">
+        <strong>缓存差异是真实差异</strong>
+        <p>星槎的 95% 命中来自稳定的系统提示与工具前缀，跨会话复用；Claude Code 的新会话前缀未命中。即使把星槎全部按未缓存计，2,565 仍远低于 15,865。</p>
+      </div>
+      <div class="note">
+        <strong>token 不等于账单</strong>
+        <p>缓存命中按更低的单价计费。Claude Code 返回的 total_cost_usd 标注 costBasis 为 unknown，这里不比较费用。</p>
+      </div>
+      <div class="note">
+        <strong>开销换能力</strong>
+        <p>Claude Code 的系统提示与工具集更大，换来更多内置能力；星槎用更小的 harness 换更轻的上下文。长任务里星槎的工具输出上限更宽，差距会缩小。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="repro-title">
+    <h2 id="repro-title">怎么复现</h2>
+    <p class="hint" style="margin:0 0 12px">星槎侧：跑同一个问题，再读最新会话的 usage。</p>
+    <pre><code>cd D:\Project\myagent
+.\.venv\Scripts\python.exe -m xingcha --yes "只回复两个字：收到"
+
+@'
+import json, pathlib
+p = sorted((pathlib.Path.home()/".xingcha"/"sessions").glob("*.jsonl"),
+           key=lambda x: x.stat().st_mtime)[-1]
+for line in p.read_text(encoding="utf-8").splitlines():
+    e = json.loads(line)
+    if e["type"] == "assistant/message":
+        print(e["usage"])
+'@ | .\.venv\Scripts\python.exe -</code></pre>
+    <p class="hint" style="margin:0 0 12px">Claude Code 侧：直接用 headless JSON 输出，usage 就在结果里。</p>
+    <pre><code>cd D:\Project\myagent
+claude -p "只回复两个字：收到" --output-format json
+
+# 关注返回 JSON 里的 usage 字段：
+# input_tokens / cache_read_input_tokens / output_tokens
+# prompt = input_tokens + cache_read_input_tokens</code></pre>
+  </section>
+
+  <footer class="footer">
+    <span>本机实测 · 2026-12-01 · deepseek-flash · Anthropic 兼容端点</span>
+    <span class="src">xingcha 0.6.0 · Claude Code 2.1.333</span>
+  </footer>
+</div>
+
+<div class="tip" id="tip" hidden></div>
+<script>
+(function () {
+  var tip = document.getElementById("tip");
+  var rows = document.querySelectorAll(".row[data-name]");
+
+  function fill(row) {
+    tip.innerHTML = "";
+    var title = document.createElement("div");
+    title.className = "t-name";
+    title.textContent = row.dataset.name + " · " + row.dataset.round;
+    tip.appendChild(title);
+    [["新增输入", row.dataset.new], ["缓存命中", row.dataset.cached],
+     ["Prompt 合计", row.dataset.total], ["输出", row.dataset.out]].forEach(function (pair) {
+      var line = document.createElement("div");
+      line.className = "t-line";
+      var k = document.createElement("span");
+      k.textContent = pair[0];
+      var v = document.createElement("b");
+      v.textContent = pair[1];
+      line.appendChild(k);
+      line.appendChild(v);
+      tip.appendChild(line);
+    });
+  }
+
+  function place(x, y) {
+    var pad = 14;
+    var w = tip.offsetWidth || 200;
+    var h = tip.offsetHeight || 120;
+    var left = x + pad;
+    var top = y + pad;
+    if (left + w > window.innerWidth - 8) left = x - w - pad;
+    if (top + h > window.innerHeight - 8) top = y - h - pad;
+    tip.style.left = Math.max(8, left) + "px";
+    tip.style.top = Math.max(8, top) + "px";
+  }
+
+  rows.forEach(function (row) {
+    row.addEventListener("pointerenter", function (event) {
+      fill(row);
+      tip.hidden = false;
+      place(event.clientX, event.clientY);
+    });
+    row.addEventListener("pointermove", function (event) {
+      place(event.clientX, event.clientY);
+    });
+    row.addEventListener("pointerleave", function () { tip.hidden = true; });
+    row.addEventListener("focus", function () {
+      fill(row);
+      tip.hidden = false;
+      var box = row.getBoundingClientRect();
+      place(box.left + 24, box.top + box.height / 2);
+    });
+    row.addEventListener("blur", function () { tip.hidden = true; });
+  });
+})();
+</script>

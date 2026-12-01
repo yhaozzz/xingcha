@@ -1,0 +1,724 @@
+<title>星槎五任务实测</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f6faf8;
+  --surface: #ffffff;
+  --wash: #f0f7f5;
+  --ink: #1f2937;
+  --muted: #64748b;
+  --faint: #94a3b8;
+  --border: #e2e8f0;
+  --grid: #edf2f1;
+  --accent: #0d9488;
+  --accent-ink: #0f766e;
+  --chip-bg: #ecfdf5;
+  --chip-ink: #0f766e;
+  --series-x: #257de0;
+  --series-c: #f47230;
+  --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --sans: "IBM Plex Sans", "Segoe UI", "Noto Sans SC", system-ui, sans-serif;
+  --maxw: 1040px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #0b1220;
+    --surface: #111a2b;
+    --wash: #0f1728;
+    --ink: #e5e7eb;
+    --muted: #94a3b8;
+    --faint: #64748b;
+    --border: #1f2a3a;
+    --grid: #1b2536;
+    --accent: #2dd4bf;
+    --accent-ink: #5eead4;
+    --chip-bg: #0f2e2b;
+    --chip-ink: #5eead4;
+    --series-x: #338ced;
+    --series-c: #e76624;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0b1220;
+  --surface: #111a2b;
+  --wash: #0f1728;
+  --ink: #e5e7eb;
+  --muted: #94a3b8;
+  --faint: #64748b;
+  --border: #1f2a3a;
+  --grid: #1b2536;
+  --accent: #2dd4bf;
+  --accent-ink: #5eead4;
+  --chip-bg: #0f2e2b;
+  --chip-ink: #5eead4;
+  --series-x: #338ced;
+  --series-c: #e76624;
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 15px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+.page {
+  max-width: var(--maxw);
+  margin: 0 auto;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 48px 40px;
+}
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.eyebrow::before {
+  content: "";
+  width: 18px;
+  height: 1px;
+  background: var(--accent);
+}
+h1 {
+  margin: 16px 0 12px;
+  font-size: clamp(30px, 4.4vw, 46px);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  font-weight: 600;
+  text-wrap: balance;
+}
+.lede {
+  max-width: 64ch;
+  margin: 0;
+  color: var(--muted);
+  font-size: 15.5px;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 32px 0 36px;
+}
+.stat {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px 16px;
+}
+.stat .value {
+  font-family: var(--mono);
+  font-size: 27px;
+  font-weight: 500;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+.stat .value small {
+  font-size: 13px;
+  color: var(--muted);
+  margin-left: 2px;
+}
+.stat .label {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.stat.hero {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--wash);
+}
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 22px 22px 18px;
+}
+.card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.hint {
+  font-size: 12.5px;
+  color: var(--faint);
+}
+.legend {
+  display: flex;
+  gap: 18px;
+  margin: 14px 0 4px;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  display: inline-block;
+}
+.dot.x { background: var(--series-x); }
+.dot.c { background: var(--series-c); }
+.chart {
+  margin-top: 12px;
+}
+.group {
+  padding: 12px 6px 10px;
+}
+.group + .group {
+  border-top: 1px solid var(--grid);
+}
+.group-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+.task-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+.task-note {
+  font-size: 11.5px;
+  color: var(--faint);
+  font-family: var(--mono);
+}
+.series-row {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 76px;
+  align-items: center;
+  gap: 12px;
+  padding: 3px 0;
+  border-radius: 6px;
+  outline: none;
+}
+.series-row:hover, .series-row:focus-visible {
+  background: var(--wash);
+}
+.series-row:focus-visible {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 55%, transparent);
+}
+.series-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12px;
+  color: var(--muted);
+  min-width: 0;
+}
+.track {
+  position: relative;
+  height: 13px;
+  border-radius: 3px;
+  background-image: linear-gradient(to right, var(--grid) 1px, transparent 1px);
+  background-size: 25% 100%;
+  min-width: 0;
+}
+.bar {
+  height: 100%;
+  width: calc(var(--w) * 1%);
+  min-width: 3px;
+  border-radius: 4px;
+}
+.bar.x { background: var(--series-x); }
+.bar.c { background: var(--series-c); }
+.value {
+  text-align: right;
+  font-family: var(--mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.axis-row {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr) 76px;
+  gap: 12px;
+  padding: 4px 6px 0;
+}
+.axis {
+  grid-column: 2;
+  display: flex;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
+.chart-note {
+  margin: 14px 0 0;
+  font-size: 12px;
+  color: var(--faint);
+}
+.table-wrap {
+  margin-top: 18px;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+  min-width: 760px;
+}
+th, td {
+  padding: 10px 14px;
+  text-align: right;
+  white-space: nowrap;
+}
+th:first-child, td:first-child {
+  text-align: left;
+}
+thead th {
+  font-weight: 500;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  border-bottom: 1px solid var(--border);
+}
+tbody tr + tr td {
+  border-top: 1px solid var(--grid);
+}
+td.num {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.ok { color: #0a7f3f; font-weight: 600; }
+.section {
+  margin-top: 44px;
+}
+.section h2 {
+  margin-bottom: 14px;
+}
+.notes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 32px;
+}
+.note {
+  border-top: 1px solid var(--border);
+  padding-top: 12px;
+  min-width: 0;
+}
+.note strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.note p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+pre {
+  margin: 0 0 14px;
+  padding: 14px 16px;
+  background: var(--wash);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow-x: auto;
+  font-family: var(--mono);
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--ink);
+}
+code { font-family: var(--mono); }
+.tip {
+  position: fixed;
+  z-index: 20;
+  pointer-events: none;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  font-size: 12px;
+  color: var(--ink);
+  min-width: 190px;
+}
+.tip .t-name { font-weight: 600; margin-bottom: 4px; }
+.tip .t-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 18px;
+  color: var(--muted);
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+.tip .t-line b { color: var(--ink); font-weight: 500; }
+.footer {
+  margin-top: 48px;
+  padding-top: 16px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--faint);
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.src { font-family: var(--mono); }
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+@media (max-width: 760px) {
+  .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .series-row, .axis-row {
+    grid-template-columns: 84px minmax(0, 1fr) 66px;
+    gap: 8px;
+  }
+  .notes { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { scroll-behavior: auto !important; }
+}
+</style>
+
+<div class="page">
+  <header>
+    <div class="eyebrow">Eval · 2026-12-01 · deepseek-flash</div>
+    <h1>同样的任务，四分之一的 token</h1>
+    <p class="lede">
+      5 个确定性小任务，同一个模型 <span class="src">deepseek-flash</span>，
+      两边自动放行工具，结果由测试或校验脚本判定。星槎与 Claude Code 都完成了 5/5。
+    </p>
+    <div class="stats">
+      <div class="stat">
+        <div class="value">5<small>/5</small></div>
+        <div class="label">双方任务成功</div>
+      </div>
+      <div class="stat">
+        <div class="value">106.8k</div>
+        <div class="label">星槎 prompt token 合计</div>
+      </div>
+      <div class="stat">
+        <div class="value">427.7k</div>
+        <div class="label">Claude Code prompt token 合计</div>
+      </div>
+      <div class="stat hero">
+        <div class="value">≈4.0<small>×</small></div>
+        <div class="label">prompt token 差距</div>
+      </div>
+    </div>
+  </header>
+
+  <section class="card" aria-labelledby="chart-title">
+    <div class="card-head">
+      <h2 id="chart-title">每个任务的 prompt token</h2>
+      <span class="hint">含所有轮次；悬浮或用键盘聚焦查看明细</span>
+    </div>
+    <div class="legend">
+      <span><i class="dot x"></i>星槎</span>
+      <span><i class="dot c"></i>Claude Code</span>
+    </div>
+    <div class="chart" id="chart">
+      <div class="group">
+        <div class="group-head"><span class="task-name">Task 1 · 修 bug</span><span class="task-note">成功 2/2</span></div>
+        <div class="series-row" tabindex="0" data-task="修 bug" data-name="星槎" data-prompt="19,828" data-turns="6" data-out="710" data-time="11.7s">
+          <span class="series-name"><i class="dot x"></i>星槎</span>
+          <div class="track"><div class="bar x" style="--w:14.16" aria-label="星槎 19,828 token"></div></div>
+          <span class="value">19,828</span>
+        </div>
+        <div class="series-row" tabindex="0" data-task="修 bug" data-name="Claude Code" data-prompt="80,578" data-turns="6" data-out="532" data-time="9.4s">
+          <span class="series-name"><i class="dot c"></i>Claude Code</span>
+          <div class="track"><div class="bar c" style="--w:57.56" aria-label="Claude Code 80,578 token"></div></div>
+          <span class="value">80,578</span>
+        </div>
+      </div>
+      <div class="group">
+        <div class="group-head"><span class="task-name">Task 2 · 实现功能</span><span class="task-note">成功 2/2</span></div>
+        <div class="series-row" tabindex="0" data-task="实现功能" data-name="星槎" data-prompt="19,546" data-turns="6" data-out="992" data-time="12.6s">
+          <span class="series-name"><i class="dot x"></i>星槎</span>
+          <div class="track"><div class="bar x" style="--w:13.96" aria-label="星槎 19,546 token"></div></div>
+          <span class="value">19,546</span>
+        </div>
+        <div class="series-row" tabindex="0" data-task="实现功能" data-name="Claude Code" data-prompt="81,310" data-turns="7" data-out="776" data-time="9.3s">
+          <span class="series-name"><i class="dot c"></i>Claude Code</span>
+          <div class="track"><div class="bar c" style="--w:58.08" aria-label="Claude Code 81,310 token"></div></div>
+          <span class="value">81,310</span>
+        </div>
+      </div>
+      <div class="group">
+        <div class="group-head"><span class="task-name">Task 3 · 重构</span><span class="task-note">成功 2/2</span></div>
+        <div class="series-row" tabindex="0" data-task="重构" data-name="星槎" data-prompt="22,759" data-turns="7" data-out="887" data-time="11.7s">
+          <span class="series-name"><i class="dot x"></i>星槎</span>
+          <div class="track"><div class="bar x" style="--w:16.26" aria-label="星槎 22,759 token"></div></div>
+          <span class="value">22,759</span>
+        </div>
+        <div class="series-row" tabindex="0" data-task="重构" data-name="Claude Code" data-prompt="81,557" data-turns="7" data-out="816" data-time="10.5s">
+          <span class="series-name"><i class="dot c"></i>Claude Code</span>
+          <div class="track"><div class="bar c" style="--w:58.26" aria-label="Claude Code 81,557 token"></div></div>
+          <span class="value">81,557</span>
+        </div>
+      </div>
+      <div class="group">
+        <div class="group-head"><span class="task-name">Task 4 · 仓库问答</span><span class="task-note">成功 2/2</span></div>
+        <div class="series-row" tabindex="0" data-task="仓库问答" data-name="星槎" data-prompt="11,322" data-turns="4" data-out="343" data-time="7.0s">
+          <span class="series-name"><i class="dot x"></i>星槎</span>
+          <div class="track"><div class="bar x" style="--w:8.09" aria-label="星槎 11,322 token"></div></div>
+          <span class="value">11,322</span>
+        </div>
+        <div class="series-row" tabindex="0" data-task="仓库问答" data-name="Claude Code" data-prompt="48,048" data-turns="7" data-out="587" data-time="7.2s">
+          <span class="series-name"><i class="dot c"></i>Claude Code</span>
+          <div class="track"><div class="bar c" style="--w:34.32" aria-label="Claude Code 48,048 token"></div></div>
+          <span class="value">48,048</span>
+        </div>
+      </div>
+      <div class="group">
+        <div class="group-head"><span class="task-name">Task 5 · 多步自动化</span><span class="task-note">成功 2/2</span></div>
+        <div class="series-row" tabindex="0" data-task="多步自动化" data-name="星槎" data-prompt="33,351" data-turns="9" data-out="2,129" data-time="17.8s">
+          <span class="series-name"><i class="dot x"></i>星槎</span>
+          <div class="track"><div class="bar x" style="--w:23.82" aria-label="星槎 33,351 token"></div></div>
+          <span class="value">33,351</span>
+        </div>
+        <div class="series-row" tabindex="0" data-task="多步自动化" data-name="Claude Code" data-prompt="136,204" data-turns="9" data-out="2,261" data-time="19.3s">
+          <span class="series-name"><i class="dot c"></i>Claude Code</span>
+          <div class="track"><div class="bar c" style="--w:97.29" aria-label="Claude Code 136,204 token"></div></div>
+          <span class="value">136,204</span>
+        </div>
+      </div>
+      <div class="axis-row" aria-hidden="true">
+        <div class="axis"><span>0</span><span>35k</span><span>70k</span><span>105k</span><span>140k</span></div>
+      </div>
+    </div>
+    <p class="chart-note">
+      每个任务是独立的新会话；prompt token 为所有轮次 input_tokens + cache_read_input_tokens 的累计。
+      缓存命中仍然计费，只是单价更低。
+    </p>
+  </section>
+
+  <section class="section" aria-labelledby="table-title">
+    <h2 id="table-title">明细</h2>
+    <div class="table-wrap">
+      <table>
+        <caption class="sr-only">五个任务的逐项结果</caption>
+        <thead>
+          <tr>
+            <th scope="col">任务</th>
+            <th scope="col">星槎 成功/轮</th>
+            <th scope="col">星槎 prompt</th>
+            <th scope="col">CC 成功/轮</th>
+            <th scope="col">CC prompt</th>
+            <th scope="col">输出 星槎/CC</th>
+            <th scope="col">用时 星槎/CC</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td>Task 1 · 修 bug</td>
+            <td><span class="ok">✓</span> / 6</td>
+            <td class="num">19,828</td>
+            <td><span class="ok">✓</span> / 6</td>
+            <td class="num">80,578</td>
+            <td class="num">710 / 532</td>
+            <td class="num">11.7s / 9.4s</td>
+          </tr>
+          <tr>
+            <td>Task 2 · 实现功能</td>
+            <td><span class="ok">✓</span> / 6</td>
+            <td class="num">19,546</td>
+            <td><span class="ok">✓</span> / 7</td>
+            <td class="num">81,310</td>
+            <td class="num">992 / 776</td>
+            <td class="num">12.6s / 9.3s</td>
+          </tr>
+          <tr>
+            <td>Task 3 · 重构</td>
+            <td><span class="ok">✓</span> / 7</td>
+            <td class="num">22,759</td>
+            <td><span class="ok">✓</span> / 7</td>
+            <td class="num">81,557</td>
+            <td class="num">887 / 816</td>
+            <td class="num">11.7s / 10.5s</td>
+          </tr>
+          <tr>
+            <td>Task 4 · 仓库问答</td>
+            <td><span class="ok">✓</span> / 4</td>
+            <td class="num">11,322</td>
+            <td><span class="ok">✓</span> / 7</td>
+            <td class="num">48,048</td>
+            <td class="num">343 / 587</td>
+            <td class="num">7.0s / 7.2s</td>
+          </tr>
+          <tr>
+            <td>Task 5 · 多步自动化</td>
+            <td><span class="ok">✓</span> / 9</td>
+            <td class="num">33,351</td>
+            <td><span class="ok">✓</span> / 9</td>
+            <td class="num">136,204</td>
+            <td class="num">2,129 / 2,261</td>
+            <td class="num">17.8s / 19.3s</td>
+          </tr>
+          <tr>
+            <td><strong>合计</strong></td>
+            <td><span class="ok">5/5</span> / 32</td>
+            <td class="num"><strong>106,806</strong></td>
+            <td><span class="ok">5/5</span> / 36</td>
+            <td class="num"><strong>427,697</strong></td>
+            <td class="num">5,061 / 4,972</td>
+            <td class="num">60.8s / 55.7s</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="finding-title">
+    <h2 id="finding-title">这组结果说明什么</h2>
+    <div class="notes">
+      <div class="note">
+        <strong>完成度持平</strong>
+        <p>5 个任务双方都 5/5 成功；轮数 32 vs 36，星槎在仓库问答上少 3 轮（4 vs 7）。这些小任务没有暴露能力差距。</p>
+      </div>
+      <div class="note">
+        <strong>差距在上下文，不在回答</strong>
+        <p>prompt 合计约 4.0 倍（106.8k vs 427.7k），新增输入约 5.5 倍（15.2k vs 83.0k）；输出 token 几乎相同（5,061 vs 4,972）。</p>
+      </div>
+      <div class="note">
+        <strong>时间没有同比例变快</strong>
+        <p>墙钟时间 60.8s vs 55.7s，Claude Code 反而略快；这些小任务的延迟由 API 往返和轮数主导，省下的主要是上下文成本。</p>
+      </div>
+      <div class="note">
+        <strong>缓存两边都在用</strong>
+        <p>星槎缓存命中约 85.8%，Claude Code 约 80.6%。两边都受益于 DeepSeek 的前缀缓存；比较原始 token 时已包含缓存读取。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="caveat-title">
+    <h2 id="caveat-title">边界</h2>
+    <div class="notes">
+      <div class="note">
+        <strong>任务小、确定性强</strong>
+        <p>5 个 fixture 都是几十行的 Python 小项目；不能代表大型仓库、长链路调试或跨模块重构。</p>
+      </div>
+      <div class="note">
+        <strong>自动放行，不比较权限体验</strong>
+        <p>星槎用 <code>--yes</code>，Claude Code 用 <code>--allowedTools</code> 放行文件与 shell 工具；人工干预都为 0。</p>
+      </div>
+      <div class="note">
+        <strong>重构质量只验证行为</strong>
+        <p>Task 3 的判定是“测试通过”，没有自动评价代码风格、抽象是否合理。</p>
+      </div>
+      <div class="note">
+        <strong>同一个模型</strong>
+        <p>两边都是 deepseek-flash。结果反映 harness 的上下文开销与工具编排，不是模型能力对比。</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="section" aria-labelledby="repro-title">
+    <h2 id="repro-title">怎么复现</h2>
+    <p class="hint" style="margin:0 0 12px">评测脚本会为每个任务创建两份完全相同的 fixture，分别运行两个 agent，并用测试/校验脚本判分。</p>
+    <pre><code># 逐任务运行（结果写入 results/&lt;task&gt;.json）
+D:\Project\myagent\.venv\Scripts\python.exe D:\Project\xingcha-eval\run_task.py task1_bug
+D:\Project\myagent\.venv\Scripts\python.exe D:\Project\xingcha-eval\run_task.py task2_feature
+D:\Project\myagent\.venv\Scripts\python.exe D:\Project\xingcha-eval\run_task.py task3_refactor
+D:\Project\myagent\.venv\Scripts\python.exe D:\Project\xingcha-eval\run_task.py task4_question
+D:\Project\myagent\.venv\Scripts\python.exe D:\Project\xingcha-eval\run_task.py task5_automation</code></pre>
+    <p class="hint" style="margin:0 0 12px">两边的调用方式：</p>
+    <pre><code># 星槎
+python -m xingcha -c D:\Project\myagent\config.toml --yes "&lt;prompt&gt;"
+
+# Claude Code（headless，直接返回 usage）
+claude -p "&lt;prompt&gt;" --output-format json \
+  --allowedTools Read Write Edit Glob Grep Bash PowerShell TodoWrite</code></pre>
+    <p class="hint" style="margin:0 0 12px">判定方式：Task 1–3 跑 <code>python -m unittest</code>；Task 4 检查答案里的函数名与路径；Task 5 比对 report.json 与期望值。</p>
+  </section>
+
+  <footer class="footer">
+    <span>本机实测 · 2026-12-01 · deepseek-flash · 自动放行</span>
+    <span class="src">xingcha 0.6.0 · Claude Code 2.1.333</span>
+  </footer>
+</div>
+
+<div class="tip" id="tip" hidden></div>
+<script>
+(function () {
+  var tip = document.getElementById("tip");
+  var rows = document.querySelectorAll(".series-row[data-name]");
+
+  function fill(row) {
+    tip.innerHTML = "";
+    var title = document.createElement("div");
+    title.className = "t-name";
+    title.textContent = row.dataset.name + " · " + row.dataset.task;
+    tip.appendChild(title);
+    [["prompt", row.dataset.prompt], ["轮数", row.dataset.turns],
+     ["输出", row.dataset.out], ["用时", row.dataset.time]].forEach(function (pair) {
+      var line = document.createElement("div");
+      line.className = "t-line";
+      var k = document.createElement("span");
+      k.textContent = pair[0];
+      var v = document.createElement("b");
+      v.textContent = pair[1];
+      line.appendChild(k);
+      line.appendChild(v);
+      tip.appendChild(line);
+    });
+  }
+
+  function place(x, y) {
+    var pad = 14;
+    var w = tip.offsetWidth || 210;
+    var h = tip.offsetHeight || 130;
+    var left = x + pad;
+    var top = y + pad;
+    if (left + w > window.innerWidth - 8) left = x - w - pad;
+    if (top + h > window.innerHeight - 8) top = y - h - pad;
+    tip.style.left = Math.max(8, left) + "px";
+    tip.style.top = Math.max(8, top) + "px";
+  }
+
+  rows.forEach(function (row) {
+    row.addEventListener("pointerenter", function (event) {
+      fill(row);
+      tip.hidden = false;
+      place(event.clientX, event.clientY);
+    });
+    row.addEventListener("pointermove", function (event) {
+      place(event.clientX, event.clientY);
+    });
+    row.addEventListener("pointerleave", function () { tip.hidden = true; });
+    row.addEventListener("focus", function () {
+      fill(row);
+      tip.hidden = false;
+      var box = row.getBoundingClientRect();
+      place(box.left + 24, box.top + box.height / 2);
+    });
+    row.addEventListener("blur", function () { tip.hidden = true; });
+  });
+})();
+</script>
