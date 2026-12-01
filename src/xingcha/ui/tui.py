@@ -31,25 +31,26 @@ from .banner import render_ascii
 from .console import describe
 
 
-TEXT = "#e5e7eb"
+TEXT = "#334155"
 DIM = "#94a3b8"
-MUTED = "#64748b"
-ACCENT = "#8b9cf7"
-CYAN = "#93c5fd"
-LAVENDER = "#c4b5fd"
-MINT = "#a7f3d0"
-AMBER = "#fbbf24"
-RED = "#fca5a5"
-PINK = "#f0abfc"
+MUTED = "#94a3b8"
+ACCENT = "#a78bfa"
+CYAN = "#0ea5e9"
+LAVENDER = "#8b5cf6"
+MINT = "#2dd4bf"
+AMBER = "#f59e0b"
+RED = "#f43f5e"
+PINK = "#a78bfa"
+USER_COLOR = "#6366f1"
 
 ASSISTANT_STYLE = TEXT
-USER_STYLE = f"bold {LAVENDER}"
+USER_STYLE = f"bold {USER_COLOR}"
 TOOL_STYLE = f"bold {CYAN}"
 RESULT_STYLE = DIM
 ERROR_STYLE = f"bold {RED}"
-INFO_STYLE = f"italic {MUTED}"
+INFO_STYLE = f"italic {DIM}"
 
-_GRADIENT_STOPS = ((196, 181, 253), (147, 197, 253), (167, 243, 208))
+_GRADIENT_STOPS = ((139, 92, 246), (56, 189, 248), (45, 212, 191))
 
 
 def _lerp(a, b, t):
@@ -185,66 +186,67 @@ class XingchaTUI(App):
     ]
     CSS = """
     Screen {
-        background: #0b1020;
-        color: #e5e7eb;
+        background: #f8fafc;
+        color: #334155;
     }
     Header {
-        background: #141a2e;
-        color: #c4b5fd;
+        background: #f1f5f9;
+        color: #6366f1;
+        text-style: bold;
     }
     Footer {
-        background: #141a2e;
+        background: #f1f5f9;
         color: #94a3b8;
     }
     #log {
         height: 1fr;
         margin: 1 2 0 2;
-        padding: 1 2;
-        background: #0f1528;
-        border: round #8b9cf7;
+        padding: 1 3;
+        background: #ffffff;
+        border: round #e2e8f0;
     }
     #status {
         height: 1;
         margin: 0 2;
         padding: 0 1;
-        background: #0b1020;
-        color: #93c5fd;
+        background: #f8fafc;
+        color: #64748b;
     }
     #input-row {
         height: 3;
         margin: 0 2 1 2;
         padding: 0 1;
-        background: #141a2e;
-        border: round #8b9cf7;
+        background: #ffffff;
+        border: round #e2e8f0;
     }
     #prompt {
         width: 3;
         content-align: center middle;
-        color: #a7f3d0;
+        color: #a78bfa;
     }
     #input {
         border: none;
-        background: #141a2e;
-        color: #e5e7eb;
+        background: #ffffff;
+        color: #334155;
     }
     ConfirmScreen {
         align: center middle;
-        background: #000000 70%;
+        background: #0f172a 30%;
     }
     #confirm-dialog {
         width: 64;
         height: auto;
         padding: 2 3;
-        background: #141a2e;
-        border: round #f0abfc;
+        background: #ffffff;
+        border: round #ddd6fe;
     }
     #confirm-title {
-        color: #f0abfc;
+        color: #7c3aed;
         text-style: bold;
         padding-bottom: 1;
     }
     #confirm-question {
-        color: #e5e7eb;
+        color: #475569;
         padding-bottom: 1;
     }
     #confirm-buttons {
@@ -275,6 +277,10 @@ class XingchaTUI(App):
         yield Footer()
 
     def on_mount(self) -> None:
+        try:
+            self.theme = "textual-light"
+        except Exception:
+            pass
         self.ui = TuiUI(self)
         self.agent = Agent(
             config=self.cfg,
@@ -369,7 +375,11 @@ class XingchaTUI(App):
             return
         self._busy = True
         self.write_log(Text(""))
-        self.write_log(Text("› " + text, style=USER_STYLE))
+        line = Text()
+        line.append("▍ ", style=ACCENT)
+        line.append("› ", style=LAVENDER)
+        line.append(text, style=USER_STYLE)
+        self.write_log(line)
         self._refresh_status(busy=True)
         self.run_task(text)
 
