@@ -41,26 +41,27 @@ class StubAgent(Agent):
         return f"done: {prompt}"
 
 
-def _agent(tmp_path):
+def _agent(tmp_path, mode="auto"):
     ui = StubUI()
     config = types.SimpleNamespace(
         agent=types.SimpleNamespace(system_prompt_extra="", max_turns=3),
         permissions=types.SimpleNamespace(
-            mode="auto", allow=[], deny=[], workspace=""
+            mode=mode, allow=[], deny=[], workspace=""
         ),
     )
-    return StubAgent(
+    agent = StubAgent(
         config=config,
         llm=None,
         session=Session.new(tmp_path),
-        permissions=PermissionManager("auto", ui),
+        permissions=PermissionManager(mode, ui),
         ui=ui,
         cwd=tmp_path,
     )
+    return agent, ui
 
 
 def test_workflow_runs_steps_in_order(tmp_path):
-    agent = _agent(tmp_path)
+    agent, _ui = _agent(tmp_path)
     result = agent.run_workflow(
         "demo",
         [
@@ -84,8 +85,39 @@ def test_workflow_runs_steps_in_order(tmp_path):
     assert "alpha" in trace
 
 
+def test_workflow_parallel_preserves_order(tmp_path):
+    agent, _ui = _agent(tmp_path)
+    result = agent.run_workflow(
+        "par",
+        [
+            {"title": "a", "prompt": "one"},
+            {"title": "b", "prompt": "two"},
+        ],
+        parallel=True,
+    )
+
+    assert "Workflow 'par' completed (2 step(s))" in result
+    assert result.index("done: one") < result.index("done: two")
+    kinds = [event["type"] for event in agent.session.events]
+    assert kinds.count("workflow/step") == 2
+
+
+def test_parallel_falls_back_to_sequential_in_ask_mode(tmp_path):
+    agent, ui = _agent(tmp_path, mode="ask")
+    result = agent.run_workflow(
+        "ask",
+        [
+            {"title": "a", "prompt": "one"},
+            {"title": "b", "prompt": "two"},
+        ],
+        parallel=True,
+    )
+    assert "completed" in result
+    assert any("running sequentially" in message for message in ui.messages)
+
+
 def test_workflow_validates_input(tmp_path):
-    agent = _agent(tmp_path)
+    agent, _ui = _agent(tmp_path)
     assert agent.run_workflow("x", []).startswith("Error")
     assert agent.run_workflow("x", [{"title": "a"}]).startswith("Error")
     too_many = [{"title": f"s{i}", "prompt": "p"} for i in range(9)]
@@ -93,6 +125,6 @@ def test_workflow_validates_input(tmp_path):
 
 
 def test_workflow_defaults_missing_title(tmp_path):
-    agent = _agent(tmp_path)
+    agent, _ui = _agent(tmp_path)
     result = agent.run_workflow("x", [{"prompt": "p"}])
     assert "1. step 1 [ok]" in result

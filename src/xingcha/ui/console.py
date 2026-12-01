@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+import threading
 
 
 def _short(text: str, limit: int = 120) -> str:
@@ -25,6 +26,13 @@ def describe(name: str, args: dict) -> str:
             return _short(args.get("url", ""), 160)
         if name == "task":
             return _short(args.get("description", ""))
+        if name == "workflow":
+            return _short(args.get("name", ""))
+        if name == "skill":
+            return _short(args.get("name", ""))
+        if name == "board":
+            detail = args.get("title") or args.get("item_id") or ""
+            return _short(f"{args.get('action', '')} {detail}".strip())
         if name == "todo_write":
             return f"{len(args.get('todos') or [])} item(s)"
         return _short(json.dumps(args, ensure_ascii=False))
@@ -37,6 +45,7 @@ class UI:
         self.color = color
         self.interactive = interactive
         self._streamed = False
+        self._lock = threading.RLock()
 
     # -- styling ---------------------------------------------------------
     def _paint(self, code: str, text: str) -> str:
@@ -49,65 +58,73 @@ class UI:
 
     # -- streaming -------------------------------------------------------
     def stream_text(self, text: str) -> None:
-        self._streamed = True
-        sys.stdout.write(text)
-        sys.stdout.flush()
+        with self._lock:
+            self._streamed = True
+            sys.stdout.write(text)
+            sys.stdout.flush()
 
     def flush_stream(self) -> None:
-        if self._streamed:
-            sys.stdout.write("\n")
-            sys.stdout.flush()
-            self._streamed = False
+        with self._lock:
+            if self._streamed:
+                sys.stdout.write("\n")
+                sys.stdout.flush()
+                self._streamed = False
 
     # -- messages --------------------------------------------------------
     def info(self, text: str) -> None:
-        self.flush_stream()
-        print(self.dim(text))
+        with self._lock:
+            self.flush_stream()
+            print(self.dim(text))
 
     def warn(self, text: str) -> None:
-        self.flush_stream()
-        print(self._paint("33", text))
+        with self._lock:
+            self.flush_stream()
+            print(self._paint("33", text))
 
     def error(self, text: str) -> None:
-        self.flush_stream()
-        print(self._paint("31", text), file=sys.stderr)
+        with self._lock:
+            self.flush_stream()
+            print(self._paint("31", text), file=sys.stderr)
 
     # -- tool rendering --------------------------------------------------
     def tool_start(self, name: str, args: dict) -> None:
-        self.flush_stream()
-        badge = self._paint("36", f"⏺ {name}")
-        detail = describe(name, args)
-        print(f"\n{badge}{('  ' + detail) if detail else ''}")
+        with self._lock:
+            self.flush_stream()
+            badge = self._paint("36", f"⏺ {name}")
+            detail = describe(name, args)
+            print(f"\n{badge}{('  ' + detail) if detail else ''}")
 
     def tool_end(self, result: str, is_error: bool) -> None:
-        text = str(result).rstrip("\n")
-        lines = text.splitlines() or [""]
-        style = "31" if is_error else "90"
-        for line in lines[:8]:
-            if len(line) > 160:
-                line = line[:159] + "…"
-            print("  " + self._paint(style, line))
-        if len(lines) > 8:
-            print("  " + self.dim(f"… (+{len(lines) - 8} lines)"))
+        with self._lock:
+            text = str(result).rstrip("\n")
+            lines = text.splitlines() or [""]
+            style = "31" if is_error else "90"
+            for line in lines[:8]:
+                if len(line) > 160:
+                    line = line[:159] + "…"
+                print("  " + self._paint(style, line))
+            if len(lines) > 8:
+                print("  " + self.dim(f"… (+{len(lines) - 8} lines)"))
 
     # -- permission prompt -----------------------------------------------
     def confirm(self, question: str) -> str:
         """Return 'yes', 'no' or 'always'."""
-        self.flush_stream()
-        if not self.interactive:
-            self.warn("(non-interactive input: denied — rerun with --yes to allow)")
+        with self._lock:
+            self.flush_stream()
+            if not self.interactive:
+                self.warn("(non-interactive input: denied — rerun with --yes to allow)")
+                return "no"
+            prompt = (
+                f"\n{self._paint('33', '? ' + question)}"
+                "  [y]es / [n]o / [a]lways for this tool: "
+            )
+            try:
+                answer = input(prompt).strip().lower()
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return "no"
+            if answer in ("", "y", "yes"):
+                return "yes"
+            if answer in ("a", "always"):
+                return "always"
             return "no"
-        prompt = (
-            f"\n{self._paint('33', '? ' + question)}"
-            "  [y]es / [n]o / [a]lways for this tool: "
-        )
-        try:
-            answer = input(prompt).strip().lower()
-        except (EOFError, KeyboardInterrupt):
-            print()
-            return "no"
-        if answer in ("", "y", "yes"):
-            return "yes"
-        if answer in ("a", "always"):
-            return "always"
-        return "no"

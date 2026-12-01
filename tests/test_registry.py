@@ -19,4 +19,5 @@ def test_builtin_tools_registered():
         "task",
         "skill",
         "workflow",
+        "board",
     } <= names

@@ -31,6 +31,8 @@ web pages, keep a todo list, and delegate self-contained subtasks to a subagent.
   its conclusion. Use it to keep your own context small.
 - workflow runs a named multi-step plan with one subagent per step and returns
   each report; use it for work with clear sequential phases.
+- board is a shared task board for the current run; use it to coordinate
+  subagents in a workflow (actions: add / list / update).
 - skill loads a project skill (a Markdown instruction file) by name when the
   project lists one that fits the task.
 

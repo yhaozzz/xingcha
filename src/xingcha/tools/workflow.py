@@ -13,12 +13,16 @@ from .registry import tool
 @tool(
     "workflow",
     "Run a named multi-step plan, one subagent per step, and return each "
-    "step's report. Steps run sequentially so later steps can build on earlier "
-    "ones. Use `task` for a single independent subtask.",
+    "step's report. Steps run sequentially by default; set parallel=true only "
+    "when steps are independent. Use `task` for a single independent subtask.",
     {
         "type": "object",
         "properties": {
             "name": {"type": "string", "description": "Short workflow name."},
+            "parallel": {
+                "type": "boolean",
+                "description": "Run independent steps concurrently (non-interactive modes only).",
+            },
             "steps": {
                 "type": "array",
                 "description": "Ordered steps; each becomes one subagent.",
@@ -42,5 +46,5 @@ from .registry import tool
     },
     read_only=True,
 )
-def workflow(ctx, name: str, steps: list) -> str:
-    return ctx.run_workflow(name, steps)
+def workflow(ctx, name: str, steps: list, parallel: bool = False) -> str:
+    return ctx.run_workflow(name, steps, parallel=parallel)

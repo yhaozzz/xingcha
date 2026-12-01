@@ -18,6 +18,7 @@ from ..tools import (
 )
 from ..ui.console import UI
 from ..util import cap
+from .board import TaskBoard
 from .compact import compact_now, maybe_compact
 from .instructions import load_project_instructions
 from .llm import LLM
@@ -52,6 +53,7 @@ class Agent:
         depth: int = 0,
         persist: bool = True,
         stream_ui: bool = True,
+        board: TaskBoard | None = None,
     ):
         self.config = config
         self.llm = llm
@@ -62,6 +64,7 @@ class Agent:
         self.depth = depth
         self.persist = persist
         self.stream_ui = stream_ui
+        self.board = board if board is not None else TaskBoard()
         self.skills = discover_skills(self.cwd)
         instructions, _instruction_paths = load_project_instructions(self.cwd)
         self.system = build_system_prompt(
@@ -339,6 +342,7 @@ class Agent:
             depth=self.depth + 1,
             persist=False,
             stream_ui=False,
+            board=self.board,
         )
         return sub_agent.run(prompt)
 
@@ -356,8 +360,10 @@ class Agent:
             + cap(result.strip() or "(no output)", MAX_SUBAGENT_RESULT_CHARS)
         )
 
-    def run_workflow(self, name: str, steps: list) -> str:
-        """Run sequential subagent steps and return a combined report."""
+    def run_workflow(
+        self, name: str, steps: list, parallel: bool = False
+    ) -> str:
+        """Run ordered subagent steps and return a combined report."""
         if self.depth >= 2:
             return "Error: workflow depth limit reached."
         if not isinstance(steps, list) or not steps:
@@ -373,25 +379,36 @@ class Agent:
             if not prompt:
                 return f"Error: step {index} has an empty prompt."
             cleaned.append((title, prompt))
+        if parallel and len(cleaned) > 1 and self.permissions.mode == "ask":
+            self.ui.warn(
+                "parallel workflow needs non-interactive permissions; "
+                "running sequentially"
+            )
+            parallel = False
+        parallel = bool(parallel and len(cleaned) > 1)
 
         workflow_name = str(name or "workflow").strip() or "workflow"
         self.session.append_event(
             "workflow/start",
             name=workflow_name,
             steps=[title for title, _prompt in cleaned],
+            parallel=parallel,
         )
-        self.ui.info(f"⚙ workflow: {workflow_name} ({len(cleaned)} step(s))")
+        mode_label = "parallel" if parallel else "sequential"
+        self.ui.info(
+            f"⚙ workflow: {workflow_name} "
+            f"({len(cleaned)} step(s), {mode_label})"
+        )
+
+        if parallel:
+            outcomes = self._run_steps_parallel(cleaned)
+        else:
+            outcomes = self._run_steps_sequential(cleaned)
 
         reports: list[str] = []
         ok = True
-        for index, (title, prompt) in enumerate(cleaned, 1):
-            self.ui.info(f"  step {index}/{len(cleaned)}: {title}")
-            try:
-                result = self._run_subagent(prompt)
-                status = "ok"
-            except Exception as exc:
-                result = f"Subagent failed: {type(exc).__name__}: {exc}"
-                status = "error"
+        for index, (title, status, result) in enumerate(outcomes, 1):
+            if status != "ok":
                 ok = False
             self.session.append_event(
                 "workflow/step",
@@ -417,6 +434,48 @@ class Agent:
             f"Workflow '{workflow_name}' {status} ({len(cleaned)} step(s)).\n\n"
             + "\n\n".join(reports)
         )
+
+    def _run_steps_sequential(self, steps: list[tuple[str, str]]):
+        outcomes: list[tuple[str, str, str]] = []
+        for index, (title, prompt) in enumerate(steps, 1):
+            self.ui.info(f"  step {index}/{len(steps)}: {title}")
+            try:
+                outcomes.append((title, "ok", self._run_subagent(prompt)))
+            except Exception as exc:
+                outcomes.append(
+                    (title, "error", f"Subagent failed: {type(exc).__name__}: {exc}")
+                )
+        return outcomes
+
+    def _run_steps_parallel(self, steps: list[tuple[str, str]]):
+        def work(index: int, title: str, prompt: str):
+            try:
+                return index, title, "ok", self._run_subagent(prompt)
+            except Exception as exc:
+                return (
+                    index,
+                    title,
+                    "error",
+                    f"Subagent failed: {type(exc).__name__}: {exc}",
+                )
+
+        for index, (title, _prompt) in enumerate(steps, 1):
+            self.ui.info(f"  step {index}/{len(steps)}: {title} (parallel)")
+        outcomes = []
+        with ThreadPoolExecutor(
+            max_workers=min(MAX_PARALLEL_TOOLS, len(steps))
+        ) as pool:
+            futures = [
+                pool.submit(work, index, title, prompt)
+                for index, (title, prompt) in enumerate(steps, 1)
+            ]
+            for future in futures:
+                outcomes.append(future.result())
+        outcomes.sort(key=lambda item: item[0])
+        return [
+            (title, status, result)
+            for _index, title, status, result in outcomes
+        ]
 
     # -- persistence -----------------------------------------------------
     def _save(self) -> None:
