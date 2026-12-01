@@ -1,7 +1,7 @@
 [project]
 name = "xingcha"
-version = "0.4.0"
-description = "星槎 Xingcha — a self-contained autonomous agent for any Anthropic-compatible endpoint (default: DeepSeek)."
+version = "0.5.0"
+description = "星槎 Xingcha — a self-contained autonomous agent for Anthropic- and OpenAI-compatible endpoints (default: DeepSeek)."
 authors = [{ name = "yhaozzz" }]
 readme = "README.md"
 requires-python = ">=3.11"
@@ -14,6 +14,11 @@ dependencies = [
 [project.scripts]
 xingcha = "xingcha.cli:main"
 
+[project.optional-dependencies]
+tui = [
+    "textual>=8.2.8",
+]
+
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
@@ -22,7 +27,10 @@ build-backend = "hatchling.build"
 packages = ["src/xingcha"]
 
 [dependency-groups]
-dev = ["pytest>=8.0"]
+dev = [
+    "pytest>=8.0",
+    "textual>=8.2.8",
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

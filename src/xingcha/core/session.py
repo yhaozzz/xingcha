@@ -351,6 +351,14 @@ class Session:
             lines.append(f"{seq:>3} {clock} {kind:<18} {detail}")
         return lines
 
+    def trace_report(self) -> str:
+        """Human-readable trace including a one-line session summary."""
+        header = (
+            f"session {self.id} · {len(self.events)} event(s) · "
+            f"{len(self.messages)} message(s) · cwd {self.cwd}"
+        )
+        return "\n".join([header, *self.trace_lines()])
+
 
 def derive_messages(events: list[dict]) -> list[dict]:
     """Project model-visible messages from the event log."""

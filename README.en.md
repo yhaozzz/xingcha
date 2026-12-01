@@ -38,6 +38,9 @@ uv run xingcha --yes "translate the TODO section of the README into English"
 
 # Resume the most recent session
 uv run xingcha --resume
+
+# Full-screen TUI (requires uv sync --extra tui)
+uv run xingcha --tui
 ```
 
 The banner appears in interactive terminals only: the Chinese name uses
@@ -68,6 +71,7 @@ base_url  = "https://api.deepseek.com/anthropic"
 api_key   = "sk-..."
 model     = "deepseek-flash"
 max_tokens = 8192
+# protocol = "anthropic"   # anthropic | openai (OpenAI-compatible chat completions)
 
 [permissions]
 mode = "ask"   # ask | auto | deny
@@ -81,6 +85,11 @@ banner = true      # show the large banner on startup
 text   = "星槎"    # Chinese text uses the embedded art; other text falls back to figlet
 font   = "slant"   # figlet fallback font: slant / big / standard / small / ansi_shadow / script / doom
 ```
+
+For an OpenAI-compatible endpoint set `protocol = "openai"`; `base_url` usually
+needs to include `/v1` (for example `https://api.deepseek.com/v1`). MCP servers
+are configured under `[mcp.servers.<name>]` (stdio) and exposed as
+`mcp__<server>__<tool>`; see `config.example.toml` for the full shape.
 
 Precedence: CLI flags > environment variables > profile > file layers > defaults.
 Environment variables: `XINGCHA_BASE_URL` / `XINGCHA_API_KEY` /
@@ -98,12 +107,15 @@ xingcha [task...]                    interactive or one-shot
   -c, --config PATH                config file
   -m, --model NAME                 override the model
       --base-url URL               override the endpoint
+      --protocol anthropic|openai  override the API protocol
       --permission ask|auto|deny|plan  override the permission mode
       --profile NAME               config profile to apply
       --dump-config                print the resolved config (secrets masked) and exit
       --yes                        shorthand for --permission auto
       --resume [SESSION_ID]        resume a session (default: latest)
       --fork [SESSION_ID]          fork a session into a new one (default: latest)
+      --show-trace [SESSION_ID]    print a session trace report and exit
+      --tui                        full-screen Textual UI (requires the tui extra)
       --cwd DIR                    working directory for the agent
       --no-color                   disable colored output
 ```
@@ -125,6 +137,7 @@ Interactive commands: `/help`, `/exit`, `/clear`, `/compact`, `/trace`, `/todos`
 | `todo_write` | Maintain a task checklist | No |
 | `task` | Delegate a self-contained subtask to a subagent | No (the subagent's own actions are still permission-gated) |
 | `workflow` | Run an ordered multi-step subagent plan and return each report | No (inner actions are still permission-gated) |
+| `board` | Shared task board to coordinate subagents (add / list / update) | No |
 | `skill` | Load a project skill (Markdown instructions) by name | No |
 
 `bash` hard-blocks clearly destructive commands (`rm -rf /`, formatting a
@@ -187,7 +200,10 @@ xingcha/
    ├─ util.py               # shared helpers (truncation, ...)
    ├─ core/                 # engine
    │  ├─ agent.py           # main loop, tool dispatch, subagents
-   │  ├─ llm.py             # Anthropic-protocol client (streaming)
+   │  ├─ board.py           # shared task board (agent teams)
+   │  ├─ llm.py             # LLM facade (Anthropic / OpenAI-compatible)
+   │  ├─ openai_llm.py      # OpenAI-compatible chat completions adapter
+   │  ├─ mcp.py             # MCP stdio client
    │  ├─ prompt.py          # system prompt
    │  ├─ instructions.py    # XINGCHA.md / AGENTS.md loader
    │  ├─ skills.py          # skill discovery and parsing
@@ -206,10 +222,12 @@ xingcha/
    │  ├─ skills.py          # skill (load on demand)
    │  ├─ todo.py            # todo_write
    │  ├─ subagent.py        # task
-   │  └─ workflow.py        # workflow (sequential multi-step plan)
+   │  ├─ workflow.py        # workflow (sequential/parallel multi-step plan)
+   │  ├─ board.py           # board (shared task board)
    └─ ui/                   # terminal presentation
       ├─ console.py         # output, tool rendering, confirmation
       ├─ banner.py          # startup banner and gradient
+      ├─ tui.py             # optional full-screen Textual UI
       └─ cjk_art.py         # embedded 星槎 art
 ```
 
@@ -241,8 +259,9 @@ def my_tool(ctx, x: str) -> str:
 config layering / profiles / secret masking, file tools (including CRLF
 preservation), search tools, permission modes and rules, tool argument
 validation, destructive-shell guards, workspace constraints, skills and
-project instructions, workflow orchestration, plus session event projection /
-fork / legacy migration / trace:
+project instructions, workflow sequential/parallel, the task board, the
+OpenAI-compatible adapter, the MCP stdio client, trace viewing and a TUI smoke
+test, plus session event projection / fork / legacy migration:
 
 ```powershell
 uv run pytest
@@ -250,13 +269,16 @@ uv run pytest
 
 ## Known limitations
 
-- Only the Anthropic Messages protocol is supported (the protocol Claude Code
-  uses); OpenAI-compatible endpoints could be added in `core/llm.py`.
 - Read-only tools run in parallel within a batch; mutating tools (writes,
   shell, ...) stay serial.
-- `workflow` runs its subagents sequentially; parallel orchestration is not
-  implemented yet.
-- No MCP, user-defined hooks or TUI yet.
+- `workspace` only constrains `path` / `cwd` tool arguments; it is not an OS
+  sandbox.
+- MCP implements stdio transport and the tools capability only; resources,
+  prompts and HTTP transport are not included.
+- No user-defined hooks yet (internal policy hooks handle destructive shell
+  commands and workspace checks).
+- The TUI is an optional dependency (`uv sync --extra tui`) and is fairly
+  basic.
 
 ## License
 

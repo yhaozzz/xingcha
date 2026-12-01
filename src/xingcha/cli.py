@@ -32,7 +32,7 @@ anything else is sent to the agent as a task.
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="xingcha",
-        description="星槎 Xingcha — a self-contained autonomous agent for any Anthropic-compatible endpoint.",
+        description="星槎 Xingcha — a self-contained autonomous agent for Anthropic- and OpenAI-compatible endpoints.",
     )
     parser.add_argument(
         "task", nargs="*", help="task to run once; omit to start interactive mode"
@@ -71,6 +71,18 @@ def _parser() -> argparse.ArgumentParser:
         metavar="SESSION_ID",
         help="fork a session into a new one (default: most recent)",
     )
+    parser.add_argument(
+        "--show-trace",
+        nargs="?",
+        const="latest",
+        metavar="SESSION_ID",
+        help="print a session trace report and exit",
+    )
+    parser.add_argument(
+        "--tui",
+        action="store_true",
+        help="full-screen Textual UI (requires the tui extra)",
+    )
     parser.add_argument("--cwd", help="working directory for the agent")
     parser.add_argument("--no-color", action="store_true", help="disable colors")
     parser.add_argument("--version", action="version", version=f"xingcha {__version__}")
@@ -93,13 +105,22 @@ def _banner(cfg, cwd: Path, session: Session, ui: UI) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = _parser().parse_args(argv)
-
     for stream in (sys.stdout, sys.stderr):
         try:
-            stream.reconfigure(errors="replace")
+            stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
             pass
+
+    args = _parser().parse_args(argv)
+
+    if args.show_trace:
+        try:
+            trace_session = Session.load(args.show_trace)
+        except (FileNotFoundError, ValueError, OSError) as exc:
+            print(f"xingcha: cannot load session: {exc}", file=sys.stderr)
+            return 2
+        print(trace_session.trace_report())
+        return 0
 
     permission_mode = "auto" if args.yes else args.permission
     try:
@@ -152,6 +173,20 @@ def main(argv: list[str] | None = None) -> int:
                 )
     if session is None:
         session = Session.new(cwd)
+
+    if args.tui:
+        if args.task:
+            print("xingcha: --tui is interactive; omit the task argument", file=sys.stderr)
+            return 2
+        if not sys.stdout.isatty():
+            print("xingcha: --tui requires an interactive terminal", file=sys.stderr)
+            return 2
+        try:
+            from .ui.tui import run_tui
+        except ImportError as exc:
+            print(f"xingcha: {exc}", file=sys.stderr)
+            return 2
+        return run_tui(cfg, cwd, session)
 
     ui = UI(
         color=(not args.no_color) and sys.stdout.isatty(),

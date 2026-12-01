@@ -33,6 +33,9 @@ uv run xingcha --yes "把 README 里的 TODO 段落改成英文"
 
 # 恢复最近的会话
 uv run xingcha --resume
+
+# 全屏 TUI（需先 uv sync --extra tui）
+uv run xingcha --tui
 ```
 
 启动字符画只在交互式终端显示：中文「星槎」使用内置的半块字符画（宋体渲染，
@@ -59,6 +62,7 @@ base_url  = "https://api.deepseek.com/anthropic"
 api_key   = "sk-..."
 model     = "deepseek-flash"
 max_tokens = 8192
+# protocol = "anthropic"   # anthropic | openai（OpenAI 兼容 Chat Completions）
 
 [permissions]
 mode = "ask"   # ask | auto | deny
@@ -72,6 +76,10 @@ banner = true      # 启动时是否显示大字
 text   = "星槎"    # 中文大字使用内置字符画；换成其他文字回退到 figlet
 font   = "slant"   # figlet 回退字体：slant / big / standard / small / ansi_shadow / script / doom
 ```
+
+用 OpenAI 兼容端点时设 `protocol = "openai"`，`base_url` 通常要填到 `/v1`
+（如 `https://api.deepseek.com/v1`）。MCP 服务器在 `[mcp.servers.<name>]` 配置（stdio），
+工具以 `mcp__<server>__<tool>` 暴露；完整示例见 `config.example.toml`。
 
 优先级：命令行参数 > 环境变量 > profile > 配置层 > 默认值。
 环境变量：`XINGCHA_BASE_URL` / `XINGCHA_API_KEY` / `XINGCHA_MODEL` / `XINGCHA_PROFILE`
@@ -88,12 +96,15 @@ xingcha [任务...]                    交互式或单次执行
   -c, --config PATH                指定配置文件
   -m, --model NAME                 覆盖模型名
       --base-url URL               覆盖接口地址
+      --protocol anthropic|openai  覆盖 API 协议
       --permission ask|auto|deny|plan  覆盖权限模式
       --profile NAME               选择配置 profile
       --dump-config                打印最终配置（密钥打码）后退出
       --yes                        等价于 --permission auto
       --resume [SESSION_ID]        恢复会话（默认最近一个）
       --fork [SESSION_ID]          复制会话前缀开新会话（默认最近一个）
+      --show-trace [SESSION_ID]    打印会话轨迹后退出
+      --tui                        全屏 Textual 界面（需 tui extra）
       --cwd DIR                    指定工作目录
       --no-color                   关闭彩色输出
 ```
@@ -115,6 +126,7 @@ xingcha [任务...]                    交互式或单次执行
 | `todo_write` | 维护任务清单 | 否 |
 | `task` | 派发子代理执行独立子任务 | 否（子代理内部操作仍受权限控制） |
 | `workflow` | 按顺序运行多步子代理计划，返回各步报告 | 否（内部操作仍受权限控制） |
+| `board` | 共享任务板，协调子代理（add / list / update） | 否 |
 | `skill` | 按名称加载项目 skill（Markdown 指令） | 否 |
 
 `bash` 对明显危险的操作（`rm -rf /`、格式化磁盘、关机等）做硬拦截，任何模式下都拒绝。
@@ -163,7 +175,10 @@ xingcha/
    ├─ util.py               # 共用小工具（截断等）
    ├─ core/                 # 引擎
    │  ├─ agent.py           # 主循环、工具调度、子代理
-   │  ├─ llm.py             # Anthropic 协议客户端（流式）
+   │  ├─ board.py           # 共享任务板（Agent Teams）
+   │  ├─ llm.py             # LLM 门面（Anthropic / OpenAI 兼容）
+   │  ├─ openai_llm.py      # OpenAI 兼容 Chat Completions 适配
+   │  ├─ mcp.py             # MCP stdio 客户端
    │  ├─ prompt.py          # 系统提示词
    │  ├─ instructions.py    # XINGCHA.md / AGENTS.md 加载
    │  ├─ skills.py          # skill 发现与解析
@@ -182,10 +197,12 @@ xingcha/
    │  ├─ skills.py          # skill（按需加载）
    │  ├─ todo.py            # todo_write
    │  ├─ subagent.py        # task
-   │  ├─ workflow.py        # workflow（顺序多步计划）
+   │  ├─ workflow.py        # workflow（顺序/并行多步计划）
+   │  ├─ board.py           # board（共享任务板）
    └─ ui/                   # 终端呈现
       ├─ console.py         # 输出、工具渲染、确认交互
       ├─ banner.py          # 启动大字与渐变着色
+      ├─ tui.py             # 可选的全屏 Textual 界面
       └─ cjk_art.py         # 内嵌的「星槎」字符画
 ```
 
@@ -214,7 +231,8 @@ def my_tool(ctx, x: str) -> str:
 
 `uv sync` 会安装 pytest（dev 组）。单元测试不联网，覆盖配置分层 / profile / 密钥打码、
 文件工具（含 CRLF 保留）、搜索工具、权限模式与规则、工具参数校验、危险命令守卫、
-工作区约束、skills 与项目指令、workflow 编排，以及会话事件投影 / fork / 旧格式迁移 / trace：
+工作区约束、skills 与项目指令、workflow 顺序/并行、任务板、OpenAI 兼容适配、
+MCP stdio 客户端、trace 查看与 TUI 冒烟，以及会话事件投影 / fork / 旧格式迁移：
 
 ```powershell
 uv run pytest
@@ -222,11 +240,11 @@ uv run pytest
 
 ## 已知限制
 
-- 目前只支持 Anthropic Messages 协议（这也是 Claude Code 使用的协议）；
-  OpenAI 兼容端点可后续在 `core/llm.py` 增加适配。
 - 只读工具在一个批次内并行执行；写文件、命令等非并发安全工具仍串行。
-- `workflow` 目前按步骤顺序执行子代理；并行编排暂未实现。
-- 暂无 MCP、用户自定义 hooks、TUI 界面。
+- `workspace` 只约束工具参数里的 `path` / `cwd`，不是操作系统级沙箱。
+- MCP 只实现 stdio 传输与 tools 能力，未实现 resources / prompts / HTTP 传输。
+- 暂无用户自定义 hooks（内部策略钩子已用于危险命令与工作区检查）。
+- TUI 是可选依赖（`uv sync --extra tui`），功能较基础。
 
 ## License
 

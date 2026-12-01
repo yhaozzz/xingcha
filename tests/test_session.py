@@ -154,3 +154,26 @@ def test_trace_includes_usage_and_tool_timing(sessions_dir):
     text = "\n".join(session.trace_lines())
     assert "in=7" in text
     assert "read_file ok 9ms" in text
+
+
+def test_trace_report_has_summary(sessions_dir):
+    session = Session.new(".")
+    session.append_user_message("hi")
+    report = session.trace_report()
+    assert session.id in report
+    assert "event(s)" in report
+    assert "message(s)" in report
+
+
+def test_cli_show_trace(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(session_module, "SESSIONS_DIR", tmp_path)
+    session = Session.new(".")
+    session.append_user_message("hi")
+    session.save()
+
+    from xingcha.cli import main
+
+    assert main(["--show-trace", session.id]) == 0
+    output = capsys.readouterr().out
+    assert session.id in output
+    assert "user/message" in output

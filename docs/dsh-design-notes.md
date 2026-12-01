@@ -112,8 +112,8 @@
 
 ### P2
 
-7. 脚本式子代理编排（workflow 雏形，已在 0.4.0 落地顺序版）、任务板（Agent Teams）、MCP、多 provider。
-8. 结构化 trace 界面 / TUI。
+7. 脚本式子代理编排（已完成：workflow 顺序/并行）、任务板（已完成：board）、MCP（已完成 stdio + tools）、多 provider（已完成 Anthropic / OpenAI 兼容）。
+8. 结构化 trace 界面（已完成：/trace、--show-trace）、TUI（已完成可选 Textual 界面）。
 
 ### 暂不做
 
