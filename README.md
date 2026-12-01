@@ -36,6 +36,7 @@ uv run xingcha --resume
 
 # 全屏 TUI（需先 uv sync --extra tui）
 uv run xingcha --tui
+# TUI 内：/exit /clear /trace；ctrl+↑ / ctrl+↓ 跳到上/下一个提问
 ```
 
 启动字符画只在交互式终端显示：中文「星槎」使用内置的半块字符画（宋体渲染，

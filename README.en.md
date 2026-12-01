@@ -41,6 +41,7 @@ uv run xingcha --resume
 
 # Full-screen TUI (requires uv sync --extra tui)
 uv run xingcha --tui
+# In the TUI: /exit /clear /trace; ctrl+↑ / ctrl+↓ jump between questions
 ```
 
 The banner appears in interactive terminals only: the Chinese name uses

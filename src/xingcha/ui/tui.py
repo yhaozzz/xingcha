@@ -6,10 +6,12 @@ the UI renders a styled transcript, a live status bar and a permission modal.
 
 from __future__ import annotations
 
+import datetime as _dt
 import threading
 from pathlib import Path
 
 try:
+    from rich.rule import Rule
     from rich.text import Text
     from rich.theme import Theme
     from textual import work
@@ -196,6 +198,8 @@ class XingchaTUI(App):
     BINDINGS = [
         ("ctrl+q", "quit", "Quit"),
         ("ctrl+l", "clear_log", "Clear"),
+        ("ctrl+up", "previous_question", "Prev Q"),
+        ("ctrl+down", "next_question", "Next Q"),
     ]
     CSS = """
     Screen {
@@ -279,6 +283,7 @@ class XingchaTUI(App):
         self.agent: Agent | None = None
         self._busy = False
         self._confirm_waiters: list[tuple[dict, threading.Event]] = []
+        self._question_marks: list[int] = []
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
@@ -371,7 +376,8 @@ class XingchaTUI(App):
         if text == "/help":
             self.write_log(
                 Text(
-                    "/exit 退出   /clear 清空会话   /trace 查看轨迹   /help 帮助",
+                    "/exit 退出   /clear 清空会话   /trace 轨迹   "
+                    "ctrl+↑ / ctrl+↓ 上/下一个提问   /help 帮助",
                     style=INFO_STYLE,
                 )
             )
@@ -389,14 +395,49 @@ class XingchaTUI(App):
             self.write_log(Text("busy：等当前任务完成", style=f"italic {AMBER}"))
             return
         self._busy = True
+        self._write_question(text)
+        self._refresh_status(busy=True)
+        self.run_task(text)
+
+    def _write_question(self, text: str) -> None:
+        log = self.query_one("#log", RichLog)
         self.write_log(Text(""))
+        self._question_marks.append(len(log.lines))
+        number = len(self._question_marks)
+        clock = _dt.datetime.now().strftime("%H:%M")
+        self.write_log(
+            Rule(
+                Text(f" Q{number} · {clock} ", style=f"bold {USER_COLOR}"),
+                characters="─",
+                style="#cbd5e1",
+                align="left",
+            )
+        )
         line = Text()
         line.append("▍ ", style=ACCENT)
         line.append("› ", style=LAVENDER)
         line.append(text, style=USER_STYLE)
         self.write_log(line)
-        self._refresh_status(busy=True)
-        self.run_task(text)
+
+    def _jump_question(self, direction: int) -> None:
+        if not self._question_marks:
+            return
+        log = self.query_one("#log", RichLog)
+        current = float(log.scroll_y)
+        marks = self._question_marks
+        if direction < 0:
+            earlier = [mark for mark in marks if mark < current - 1]
+            target = earlier[-1] if earlier else marks[0]
+        else:
+            later = [mark for mark in marks if mark > current + 1]
+            target = later[0] if later else marks[-1]
+        log.scroll_to(y=max(0, target), animate=True)
+
+    def action_previous_question(self) -> None:
+        self._jump_question(-1)
+
+    def action_next_question(self) -> None:
+        self._jump_question(1)
 
     @work(thread=True, exclusive=True)
     def run_task(self, text: str) -> None:
