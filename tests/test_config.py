@@ -156,3 +156,30 @@ def test_bad_protocol_raises(tmp_path, monkeypatch):
     )
     with pytest.raises(ConfigError):
         load_config(str(path))
+
+
+def test_mcp_servers_parsed(tmp_path, monkeypatch):
+    _clear_env(monkeypatch)
+    path = _write(
+        tmp_path / "config.toml",
+        '[provider]\napi_key = "sk-test"\nmodel = "m"\n'
+        '[mcp.servers.fake]\ncommand = "python"\nargs = ["-m", "x"]\n'
+        "read_only = true\ntimeout = 15\n",
+    )
+    cfg = load_config(str(path))
+    server = cfg.mcp.servers["fake"]
+    assert server.command == "python"
+    assert server.args == ["-m", "x"]
+    assert server.read_only is True
+    assert server.timeout == 15
+
+
+def test_mcp_server_requires_command(tmp_path, monkeypatch):
+    _clear_env(monkeypatch)
+    path = _write(
+        tmp_path / "config.toml",
+        '[provider]\napi_key = "sk-test"\nmodel = "m"\n'
+        "[mcp.servers.bad]\nread_only = true\n",
+    )
+    with pytest.raises(ConfigError):
+        load_config(str(path))

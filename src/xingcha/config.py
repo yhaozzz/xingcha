@@ -75,12 +75,28 @@ class UIConfig:
 
 
 @dataclass
+class MCPServerConfig:
+    command: str = ""
+    args: list[str] = field(default_factory=list)
+    env: dict[str, str] = field(default_factory=dict)
+    cwd: str = ""
+    read_only: bool = False
+    timeout: int = 60
+
+
+@dataclass
+class MCPConfig:
+    servers: dict[str, MCPServerConfig] = field(default_factory=dict)
+
+
+@dataclass
 class Config:
     provider: ProviderConfig = field(default_factory=ProviderConfig)
     agent: AgentConfig = field(default_factory=AgentConfig)
     permissions: PermissionConfig = field(default_factory=PermissionConfig)
     shell: ShellConfig = field(default_factory=ShellConfig)
     ui: UIConfig = field(default_factory=UIConfig)
+    mcp: MCPConfig = field(default_factory=MCPConfig)
     profile: str = ""
     sources: list[Path] = field(default_factory=list)
 
@@ -160,6 +176,24 @@ def _apply(cfg: Config, data: dict) -> None:
         cfg.ui.text = str(ui["text"])
     if "font" in ui:
         cfg.ui.font = str(ui["font"])
+
+    mcp = _section(data, "mcp")
+    servers = mcp.get("servers")
+    if isinstance(servers, dict):
+        for name, raw in servers.items():
+            if not isinstance(raw, dict):
+                continue
+            cfg.mcp.servers[str(name)] = MCPServerConfig(
+                command=str(raw.get("command", "")),
+                args=[str(item) for item in raw.get("args") or []],
+                env={
+                    str(key): str(value)
+                    for key, value in (raw.get("env") or {}).items()
+                },
+                cwd=str(raw.get("cwd", "")),
+                read_only=bool(raw.get("read_only", False)),
+                timeout=int(raw.get("timeout", 60)),
+            )
 
 
 def _first(*values: str | None) -> str | None:
@@ -267,6 +301,9 @@ def load_config(
         )
     if cfg.provider.max_tokens <= 0:
         raise ConfigError("provider.max_tokens must be positive")
+    for name, server in cfg.mcp.servers.items():
+        if not server.command:
+            raise ConfigError(f"mcp.servers.{name}.command is required")
     if cfg.agent.compact_ratio <= 0 or cfg.agent.compact_ratio > 1:
         raise ConfigError("agent.compact_ratio must be in (0, 1]")
     if require_api_key and not cfg.provider.api_key:

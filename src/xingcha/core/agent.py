@@ -13,7 +13,7 @@ from ..tools import (
     POST_EXECUTE_HOOKS,
     PRE_EXECUTE_HOOKS,
     REGISTRY,
-    schemas,
+    Tool,
     validate_args,
 )
 from ..ui.console import UI
@@ -22,6 +22,7 @@ from .board import TaskBoard
 from .compact import compact_now, maybe_compact
 from .instructions import load_project_instructions
 from .llm import LLM
+from .mcp import MCPManager
 from .permissions import PermissionManager
 from .prompt import build_system_prompt
 from .session import Session
@@ -54,6 +55,7 @@ class Agent:
         persist: bool = True,
         stream_ui: bool = True,
         board: TaskBoard | None = None,
+        mcp: MCPManager | None = None,
     ):
         self.config = config
         self.llm = llm
@@ -74,10 +76,33 @@ class Agent:
             project_notes=instructions,
             skills=format_skill_list(self.skills),
         )
-        self.tools = schemas(
-            exclude={"task", "workflow"} if depth >= 2 else None
-        )
+        self._owns_mcp = False
+        if mcp is not None:
+            self.mcp = mcp
+        elif depth == 0:
+            mcp_config = getattr(config, "mcp", None)
+            servers = getattr(mcp_config, "servers", {}) if mcp_config else {}
+            if servers:
+                self.mcp = MCPManager(servers, warn=ui.warn)
+                self._owns_mcp = True
+            else:
+                self.mcp = None
+        else:
+            self.mcp = None
 
+        self.tool_table: dict[str, Tool] = dict(REGISTRY)
+        if self.mcp is not None:
+            self.tool_table.update(self.mcp.tools)
+        excluded = {"task", "workflow"} if depth >= 2 else set()
+        self.tools = [
+            {
+                "name": item.name,
+                "description": item.description,
+                "input_schema": item.schema,
+            }
+            for name, item in self.tool_table.items()
+            if name not in excluded
+        ]
     # -- main loop -------------------------------------------------------
     def run(self, user_input: str) -> str:
         self.session.append_user_message(user_input)
@@ -152,7 +177,7 @@ class Agent:
 
     # -- tool execution --------------------------------------------------
     def _execute_batch(self, tool_uses) -> None:
-        tools = [REGISTRY.get(block.name) for block in tool_uses]
+        tools = [self.tool_table.get(block.name) for block in tool_uses]
         can_parallelize = (
             len(tool_uses) > 1
             and all(
@@ -169,7 +194,7 @@ class Agent:
     def _execute_one(self, block) -> dict:
         name = getattr(block, "name", "")
         args = block.input if isinstance(getattr(block, "input", None), dict) else {}
-        tool = REGISTRY.get(name)
+        tool = self.tool_table.get(name)
         self.ui.tool_start(name, args)
         started = time.perf_counter()
         out, is_error, _code = self._invoke(tool, name, args, ask_permission=True)
@@ -181,7 +206,7 @@ class Agent:
         outcomes: list[tuple[str, bool, int] | None] = [None] * len(tool_uses)
 
         def work(index: int, block) -> None:
-            tool = REGISTRY.get(block.name)
+            tool = self.tool_table.get(block.name)
             args = block.input if isinstance(block.input, dict) else {}
             started = time.perf_counter()
             out, is_error, _code = self._invoke(
@@ -343,6 +368,7 @@ class Agent:
             persist=False,
             stream_ui=False,
             board=self.board,
+            mcp=self.mcp,
         )
         return sub_agent.run(prompt)
 
@@ -485,6 +511,13 @@ class Agent:
             self.session.save()
         except OSError as exc:
             self.ui.warn(f"could not save session: {exc}")
+
+    def close(self) -> None:
+        """Stop MCP servers owned by this agent."""
+        if self._owns_mcp and self.mcp is not None:
+            self.mcp.close()
+            self.mcp = None
+            self._owns_mcp = False
 
     # -- misc ------------------------------------------------------------
     def force_compact(self) -> bool:

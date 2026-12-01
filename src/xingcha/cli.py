@@ -172,17 +172,20 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     task = " ".join(args.task).strip()
-    if task:
-        try:
-            agent.run(task)
-        except KeyboardInterrupt:
-            ui.flush_stream()
-            ui.warn("interrupted")
-            return 130
-        return 0
+    try:
+        if task:
+            try:
+                agent.run(task)
+            except KeyboardInterrupt:
+                ui.flush_stream()
+                ui.warn("interrupted")
+                return 130
+            return 0
 
-    _banner(cfg, cwd, session, ui)
-    return _repl(agent, ui, session)
+        _banner(cfg, cwd, session, ui)
+        return _repl(agent, ui, session)
+    finally:
+        agent.close()
 
 
 def _repl(agent: Agent, ui: UI, session: Session) -> int:

@@ -59,6 +59,14 @@ text = "星槎"
 # figlet 字体（仅在回退时使用）：slant / big / standard / small / ansi_shadow / script / doom
 font = "slant"
 
+# MCP 服务器（stdio）。工具会以 mcp__<server>__<tool> 暴露给模型。
+# [mcp.servers.filesystem]
+# command = "npx"
+# args = ["-y", "@modelcontextprotocol/server-filesystem", "."]
+# read_only = false   # 强制按只读工具处理；否则用服务器返回的 readOnlyHint
+# timeout = 60
+# env = { KEY = "value" }
+
 # 命名 profile：用 --profile fast 选择，或在 [agent] 里设 profile = "fast"
 # [profiles.fast.provider]
 # model = "deepseek-flash"
