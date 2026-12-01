@@ -31,6 +31,7 @@ HOME_CONFIG = Path.home() / ".xingcha" / CONFIG_NAME
 _VALID_MODES = {"ask", "auto", "deny", "plan"}
 _VALID_SHELLS = {"auto", "powershell", "bash"}
 _VALID_AUTH = {"auto", "bearer", "x-api-key"}
+_VALID_PROTOCOLS = {"anthropic", "openai"}
 
 
 @dataclass
@@ -41,6 +42,7 @@ class ProviderConfig:
     max_tokens: int = 8192
     temperature: float | None = None
     auth_scheme: str = "auto"  # auto | bearer | x-api-key
+    protocol: str = "anthropic"  # anthropic | openai
 
 
 @dataclass
@@ -118,7 +120,7 @@ def _section(data: dict, name: str) -> dict:
 
 def _apply(cfg: Config, data: dict) -> None:
     provider = _section(data, "provider")
-    for key in ("base_url", "api_key", "model", "auth_scheme"):
+    for key in ("base_url", "api_key", "model", "auth_scheme", "protocol"):
         if key in provider:
             setattr(cfg.provider, key, str(provider[key]))
     if "max_tokens" in provider:
@@ -175,6 +177,7 @@ def load_config(
     model: str | None = None,
     permission_mode: str | None = None,
     profile: str | None = None,
+    protocol: str | None = None,
     require_api_key: bool = True,
 ) -> Config:
     data: dict = {}
@@ -234,6 +237,11 @@ def load_config(
         env.get("ANTHROPIC_MODEL"),
         cfg.provider.model,
     ) or ""
+    cfg.provider.protocol = _first(
+        protocol,
+        env.get("XINGCHA_PROTOCOL"),
+        cfg.provider.protocol,
+    ) or "anthropic"
     if permission_mode:
         cfg.permissions.mode = permission_mode
 
@@ -251,6 +259,11 @@ def load_config(
         raise ConfigError(
             f"provider.auth_scheme must be one of {sorted(_VALID_AUTH)}, "
             f"got {cfg.provider.auth_scheme!r}"
+        )
+    if cfg.provider.protocol not in _VALID_PROTOCOLS:
+        raise ConfigError(
+            f"provider.protocol must be one of {sorted(_VALID_PROTOCOLS)}, "
+            f"got {cfg.provider.protocol!r}"
         )
     if cfg.provider.max_tokens <= 0:
         raise ConfigError("provider.max_tokens must be positive")

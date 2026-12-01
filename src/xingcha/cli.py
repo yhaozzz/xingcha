@@ -41,6 +41,11 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("-m", "--model", help="override model name")
     parser.add_argument("--base-url", help="override API base URL")
     parser.add_argument(
+        "--protocol",
+        choices=["anthropic", "openai"],
+        help="API protocol",
+    )
+    parser.add_argument(
         "--permission", choices=["ask", "auto", "deny", "plan"], help="permission mode"
     )
     parser.add_argument("--profile", metavar="NAME", help="config profile to apply")
@@ -104,6 +109,7 @@ def main(argv: list[str] | None = None) -> int:
             model=args.model,
             permission_mode=permission_mode,
             profile=args.profile,
+            protocol=args.protocol,
             require_api_key=not args.dump_config,
         )
     except ConfigError as exc:

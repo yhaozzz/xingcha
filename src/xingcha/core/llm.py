@@ -1,8 +1,11 @@
-"""Anthropic-protocol LLM client.
+"""LLM client facade.
 
-Works with any endpoint that speaks the Anthropic Messages API -- the same
-protocol Claude Code uses. The default DeepSeek endpoint
-(https://api.deepseek.com/anthropic) is one such compatibility layer.
+Two protocols are supported, selected by ``provider.protocol``:
+
+- ``anthropic`` (default): the Anthropic Messages API, including DeepSeek's
+  ``/anthropic`` compatibility endpoint.
+- ``openai``: OpenAI-compatible Chat Completions (DeepSeek, vLLM, Ollama,
+  OpenAI, and other gateways).
 """
 
 from __future__ import annotations
@@ -12,10 +15,10 @@ from typing import Any, Callable
 import anthropic
 
 from ..config import ProviderConfig
-from ..errors import LLMError
+from ..errors import LLMError  # re-exported for backwards compatibility
 
 
-class LLM:
+class _AnthropicLLM:
     def __init__(self, cfg: ProviderConfig):
         self.cfg = cfg
         headers: dict[str, str] = {}
@@ -57,7 +60,9 @@ class LLM:
     ):
         """Send a request and stream text deltas; return the final Message."""
         try:
-            with self.client.messages.stream(**self._kwargs(system, messages, tools)) as stream:
+            with self.client.messages.stream(
+                **self._kwargs(system, messages, tools)
+            ) as stream:
                 if on_text is not None:
                     for event in stream:
                         delta = getattr(event, "delta", None)
@@ -71,8 +76,10 @@ class LLM:
             raise LLMError(f"LLM request failed: {exc}") from exc
         except (KeyboardInterrupt, SystemExit):
             raise
-        except Exception as exc:  # network / protocol errors from the compat layer
-            raise LLMError(f"LLM request failed: {type(exc).__name__}: {exc}") from exc
+        except Exception as exc:
+            raise LLMError(
+                f"LLM request failed: {type(exc).__name__}: {exc}"
+            ) from exc
 
     def complete(
         self,
@@ -91,9 +98,43 @@ class LLM:
         except (KeyboardInterrupt, SystemExit):
             raise
         except Exception as exc:
-            raise LLMError(f"LLM request failed: {type(exc).__name__}: {exc}") from exc
+            raise LLMError(
+                f"LLM request failed: {type(exc).__name__}: {exc}"
+            ) from exc
         return "".join(
             getattr(block, "text", "")
             for block in response.content
             if getattr(block, "type", None) == "text"
         )
+
+
+class LLM:
+    """Facade that selects the backend from ``provider.protocol``."""
+
+    def __init__(self, cfg: ProviderConfig):
+        self.cfg = cfg
+        self.model = cfg.model
+        if cfg.protocol == "openai":
+            from .openai_llm import OpenAICompatibleLLM
+
+            self._impl = OpenAICompatibleLLM(cfg)
+        else:
+            self._impl = _AnthropicLLM(cfg)
+
+    def stream(
+        self,
+        system: str,
+        messages: list[dict],
+        tools: list[dict] | None = None,
+        on_text: Callable[[str], None] | None = None,
+    ):
+        return self._impl.stream(system, messages, tools, on_text)
+
+    def complete(
+        self,
+        system: str,
+        messages: list[dict],
+        tools: list[dict] | None = None,
+        max_tokens: int | None = None,
+    ) -> str:
+        return self._impl.complete(system, messages, tools, max_tokens)

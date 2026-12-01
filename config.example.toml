@@ -19,6 +19,9 @@ api_key = "sk-..."
 model = "deepseek-flash"
 max_tokens = 8192
 # temperature = 0.3
+# API 协议：anthropic（默认，Anthropic Messages）或 openai（OpenAI 兼容 Chat Completions）
+# protocol = "anthropic"
+# 用 openai 协议时 base_url 通常要填到 /v1，例如 https://api.deepseek.com/v1
 # 认证头方式：auto = 同时带 x-api-key 和 Authorization: Bearer（默认）
 #            x-api-key = 只带 x-api-key
 #            bearer   = 带 Authorization: Bearer

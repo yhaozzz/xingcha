@@ -10,6 +10,7 @@ _ENV_KEYS = (
     "XINGCHA_API_KEY",
     "XINGCHA_MODEL",
     "XINGCHA_PROFILE",
+    "XINGCHA_PROTOCOL",
     "ASTRA_BASE_URL",
     "ASTRA_API_KEY",
     "ASTRA_MODEL",
@@ -135,3 +136,23 @@ def test_dump_masks_api_key(tmp_path, monkeypatch):
     assert "sk-1234567890abcdef" not in dumped
     assert "sk-1" in dumped
     assert "cdef" in dumped
+
+
+def test_protocol_parsed(tmp_path, monkeypatch):
+    _clear_env(monkeypatch)
+    path = _write(
+        tmp_path / "config.toml",
+        '[provider]\napi_key = "sk-test"\nmodel = "m"\nprotocol = "openai"\n',
+    )
+    cfg = load_config(str(path))
+    assert cfg.provider.protocol == "openai"
+
+
+def test_bad_protocol_raises(tmp_path, monkeypatch):
+    _clear_env(monkeypatch)
+    path = _write(
+        tmp_path / "config.toml",
+        '[provider]\napi_key = "sk-test"\nmodel = "m"\nprotocol = "bogus"\n',
+    )
+    with pytest.raises(ConfigError):
+        load_config(str(path))
