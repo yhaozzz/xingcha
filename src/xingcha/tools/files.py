@@ -44,6 +44,7 @@ def _write_raw(path: Path, text: str) -> None:
         "required": ["path"],
     },
     read_only=True,
+    concurrency_safe=True,
 )
 def read_file(ctx, path: str, offset: int = 0, limit: int = 2000) -> str:
     target = resolve(ctx, path)

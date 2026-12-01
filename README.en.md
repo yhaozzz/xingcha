@@ -95,11 +95,12 @@ xingcha [task...]                    interactive or one-shot
       --permission ask|auto|deny   override the permission mode
       --yes                        shorthand for --permission auto
       --resume [SESSION_ID]        resume a session (default: latest)
+      --fork [SESSION_ID]          fork a session into a new one (default: latest)
       --cwd DIR                    working directory for the agent
       --no-color                   disable colored output
 ```
 
-Interactive commands: `/help`, `/exit`, `/clear`, `/compact`, `/todos`.
+Interactive commands: `/help`, `/exit`, `/clear`, `/compact`, `/trace`, `/todos`.
 
 ## Tools
 
@@ -130,12 +131,21 @@ disk, shutdown, ...) in every mode.
 
 ## Context and sessions
 
+- A session is an **append-only event log** at
+  `~/.xingcha/sessions/<id>.jsonl`: messages and todos are projections, the log
+  is the source of truth. Failed requests are recorded as `assistant/attempt`
+  events and never enter model history.
 - Before each turn the token count is estimated; past a threshold (default
-  120k × 0.85) older turns are summarized and replaced, keeping the original
-  task and the most recent turns, so long tasks do not overflow the context.
-- Every turn is saved to `~/.xingcha/sessions/<id>.json`; `--resume` continues.
+  120k × 0.85) older turns are compacted. Compaction writes a
+  `messages/replace` view event, so the original history stays auditable.
+- Every turn is appended to disk; `--resume` continues a session and `--fork`
+  branches one into a new session without touching the original.
+- `/trace` shows the event timeline, token usage (including cache fields) and
+  per-tool timings.
 - The `task` tool runs subagents in a separate temporary session and returns
   only their conclusion, keeping the main context small.
+- Legacy `sessions/<id>.json` snapshots are still readable and migrate to JSONL
+  on the next save.
 
 ## Layout
 
@@ -145,6 +155,7 @@ xingcha/
 ├─ config.example.toml
 ├─ pyproject.toml
 ├─ tests/                   # pytest unit tests
+├─ docs/                    # design notes (DeepSeek Harness research)
 └─ src/xingcha/
    ├─ cli.py                # CLI entry / REPL
    ├─ config.py             # config loading and validation
@@ -163,6 +174,7 @@ xingcha/
    │  ├─ paths.py           # path helpers
    │  ├─ files.py           # read_file / write_file / edit_file
    │  ├─ search.py          # list_dir / glob / grep
+   │  ├─ guards.py          # destructive-shell guard (pre-execute policy hook)
    │  ├─ shell.py           # bash
    │  ├─ web.py             # web_fetch
    │  ├─ todo.py            # todo_write
@@ -199,7 +211,8 @@ def my_tool(ctx, x: str) -> str:
 
 `uv sync` installs pytest (dev group). The unit tests run offline and cover
 config loading, file tools (including CRLF preservation), search tools,
-permission modes and built-in tool registration:
+permission modes, tool argument validation, destructive-shell guards, and
+session event projection / fork / legacy migration / trace:
 
 ```powershell
 uv run pytest
@@ -209,9 +222,9 @@ uv run pytest
 
 - Only the Anthropic Messages protocol is supported (the protocol Claude Code
   uses); OpenAI-compatible endpoints could be added in `core/llm.py`.
-- Tools run serially (multiple tool_use blocks in one assistant turn execute
-  one after another).
-- No MCP, hooks or TUI yet.
+- Read-only tools run in parallel within a batch; mutating tools (writes,
+  shell, ...) stay serial.
+- No MCP, user-defined hooks or TUI yet.
 
 ## License
 

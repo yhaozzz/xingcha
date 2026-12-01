@@ -58,7 +58,7 @@ def todo_write(ctx, todos: list) -> str:
             )
         cleaned.append({"content": content, "status": status})
 
-    ctx.session.todos = cleaned
+    ctx.session.set_todos(cleaned)
     if not cleaned:
         return "(todo list cleared)"
     lines = [

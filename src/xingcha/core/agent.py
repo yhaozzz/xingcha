@@ -3,11 +3,19 @@
 from __future__ import annotations
 
 import json
+import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ..config import Config
-from ..errors import LLMError
-from ..tools import REGISTRY, schemas
+from ..errors import LLMError, ToolError
+from ..tools import (
+    POST_EXECUTE_HOOKS,
+    PRE_EXECUTE_HOOKS,
+    REGISTRY,
+    schemas,
+    validate_args,
+)
 from ..ui.console import UI
 from ..util import cap
 from .compact import compact_now, maybe_compact
@@ -18,10 +26,11 @@ from .session import Session
 
 MAX_TOOL_RESULT_CHARS = 50_000
 MAX_SUBAGENT_RESULT_CHARS = 20_000
+MAX_PARALLEL_TOOLS = 4
 
 
 class Agent:
-    """One agent instance. Owns its message history and runs the tool loop.
+    """One agent instance. Owns its session and runs the tool loop.
 
     It doubles as the execution context passed to tool handlers: tools use
     ``ctx.cwd``, ``ctx.config``, ``ctx.ui``, ``ctx.session``, ``ctx.llm``,
@@ -56,9 +65,7 @@ class Agent:
 
     # -- main loop -------------------------------------------------------
     def run(self, user_input: str) -> str:
-        self.session.messages.append({"role": "user", "content": user_input})
-        if not self.session.title:
-            self.session.title = " ".join(user_input.split())[:80]
+        self.session.append_user_message(user_input)
 
         final_text = ""
         for _turn in range(1, self.config.agent.max_turns + 1):
@@ -80,17 +87,26 @@ class Agent:
                         "服务端内容风控拦截了这次请求。若会话历史里有敏感/新闻类内容，"
                         "输入 /clear 清空历史后再试，或开一个新会话。"
                     )
-                if self.session.messages and self.session.messages[-1].get("role") == "user":
-                    self.session.messages.append(
-                        {"role": "assistant", "content": "[request failed]"}
-                    )
+                self.session.append_attempt(
+                    str(exc), code="LLM_ERROR", model=self.llm.model
+                )
+                # Keep the message history alternating for the endpoint; the
+                # attempt event above remains the auditable record.
+                self.session.append_assistant_message(
+                    [{"type": "text", "text": "[request failed]"}],
+                    model=self.llm.model,
+                )
                 self._save()
                 return final_text or str(exc)
             finally:
                 self.ui.flush_stream()
 
             content = self._serialize(message.content)
-            self.session.messages.append({"role": "assistant", "content": content})
+            self.session.append_assistant_message(
+                content,
+                usage=self._usage_dict(message),
+                model=self.llm.model,
+            )
 
             tool_uses = [
                 block
@@ -108,8 +124,7 @@ class Agent:
             if not tool_uses:
                 break
 
-            results = [self._execute_tool(block) for block in tool_uses]
-            self.session.messages.append({"role": "user", "content": results})
+            self._execute_batch(tool_uses)
             self._save()
         else:
             self.ui.warn(
@@ -121,45 +136,151 @@ class Agent:
         return final_text
 
     # -- tool execution --------------------------------------------------
-    def _execute_tool(self, block) -> dict:
+    def _execute_batch(self, tool_uses) -> None:
+        tools = [REGISTRY.get(block.name) for block in tool_uses]
+        can_parallelize = (
+            len(tool_uses) > 1
+            and all(
+                tool is not None and tool.read_only and tool.concurrency_safe
+                for tool in tools
+            )
+        )
+        if can_parallelize:
+            self._execute_parallel(tool_uses)
+            return
+        for block in tool_uses:
+            self._execute_one(block)
+
+    def _execute_one(self, block) -> dict:
         name = getattr(block, "name", "")
         args = block.input if isinstance(getattr(block, "input", None), dict) else {}
         tool = REGISTRY.get(name)
-        is_error = False
+        self.ui.tool_start(name, args)
+        started = time.perf_counter()
+        out, is_error, _code = self._invoke(tool, name, args, ask_permission=True)
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        self.ui.tool_end(out, is_error)
+        return self._record_tool_result(block, name, out, is_error, duration_ms)
 
+    def _execute_parallel(self, tool_uses) -> None:
+        outcomes: list[tuple[str, bool, int] | None] = [None] * len(tool_uses)
+
+        def work(index: int, block) -> None:
+            tool = REGISTRY.get(block.name)
+            args = block.input if isinstance(block.input, dict) else {}
+            started = time.perf_counter()
+            out, is_error, _code = self._invoke(
+                tool, block.name, args, ask_permission=False
+            )
+            outcomes[index] = (
+                out,
+                is_error,
+                int((time.perf_counter() - started) * 1000),
+            )
+
+        with ThreadPoolExecutor(
+            max_workers=min(MAX_PARALLEL_TOOLS, len(tool_uses))
+        ) as pool:
+            futures = [
+                pool.submit(work, index, block)
+                for index, block in enumerate(tool_uses)
+            ]
+            for future in futures:
+                future.result()
+
+        for block, outcome in zip(tool_uses, outcomes):
+            if outcome is None:
+                outcome = ("Error [TOOL_ERROR]: no result", True, 0)
+            out, is_error, duration_ms = outcome
+            args = block.input if isinstance(block.input, dict) else {}
+            self.ui.tool_start(block.name, args)
+            self.ui.tool_end(out, is_error)
+            self._record_tool_result(
+                block, block.name, out, is_error, duration_ms
+            )
+
+    def _invoke(
+        self, tool, name: str, args: dict, *, ask_permission: bool
+    ) -> tuple[str, bool, str]:
+        """Validate and run one tool; UI-free so it is safe in worker threads."""
         if tool is None:
-            out = f"Error: unknown tool '{name}'."
-            is_error = True
-            self.ui.tool_end(out, True)
-        else:
-            self.ui.tool_start(name, args)
-            if not tool.read_only and not self.permissions.allow(name, args):
-                out = (
+            return f"Error [UNKNOWN_TOOL]: unknown tool '{name}'.", True, "UNKNOWN_TOOL"
+        try:
+            validate_args(tool, args)
+            for hook in PRE_EXECUTE_HOOKS:
+                denial = hook(self, tool, args)
+                if denial:
+                    raise ToolError(str(denial), code="POLICY_DENIED")
+            if (
+                ask_permission
+                and not tool.read_only
+                and not self.permissions.allow(name, args)
+            ):
+                raise ToolError(
                     "Permission denied by the user. Do not retry; ask the user "
-                    "how to proceed."
+                    "how to proceed.",
+                    code="APPROVAL_REJECTED",
                 )
-                is_error = True
-            else:
-                try:
-                    out = tool.handler(self, **args)
-                except TypeError as exc:
-                    out = f"Error: bad arguments for {name}: {exc}"
-                    is_error = True
-                except Exception as exc:  # a broken tool must not kill the run
-                    out = f"Error: {type(exc).__name__}: {exc}"
-                    is_error = True
+            out = tool.handler(self, **args)
             if not isinstance(out, str):
                 out = json.dumps(out, ensure_ascii=False, indent=1)
-            self.ui.tool_end(out, is_error)
+            for hook in POST_EXECUTE_HOOKS:
+                replacement = hook(self, tool, args, out, False)
+                if isinstance(replacement, str):
+                    out = replacement
+            return out, False, ""
+        except ToolError as exc:
+            return f"Error [{exc.code}]: {exc}", True, exc.code
+        except TypeError as exc:
+            return (
+                f"Error [INVALID_ARGS]: bad arguments for {name}: {exc}",
+                True,
+                "INVALID_ARGS",
+            )
+        except Exception as exc:  # a broken tool must not kill the run
+            return (
+                f"Error [TOOL_ERROR]: {type(exc).__name__}: {exc}",
+                True,
+                "TOOL_ERROR",
+            )
 
+    def _record_tool_result(
+        self,
+        block,
+        name: str,
+        out: str,
+        is_error: bool,
+        duration_ms: int,
+    ) -> dict:
+        capped = cap(out, MAX_TOOL_RESULT_CHARS)
+        self.session.append_tool_result(
+            block.id, name, capped, is_error, duration_ms
+        )
         result: dict = {
             "type": "tool_result",
             "tool_use_id": block.id,
-            "content": cap(out, MAX_TOOL_RESULT_CHARS),
+            "content": capped,
         }
         if is_error:
             result["is_error"] = True
         return result
+
+    @staticmethod
+    def _usage_dict(message) -> dict:
+        usage = getattr(message, "usage", None)
+        if usage is None:
+            return {}
+        data: dict = {}
+        for key in (
+            "input_tokens",
+            "output_tokens",
+            "cache_read_input_tokens",
+            "cache_creation_input_tokens",
+        ):
+            value = getattr(usage, key, None)
+            if isinstance(value, int):
+                data[key] = value
+        return data
 
     @staticmethod
     def _serialize(blocks) -> list[dict]:
@@ -199,7 +320,6 @@ class Agent:
             return "Error: subagent depth limit reached."
         self.ui.info(f"↳ subagent: {description}")
         sub_session = Session.new(self.cwd)
-        sub_session.title = description
         sub_agent = Agent(
             config=self.config,
             llm=self.llm,

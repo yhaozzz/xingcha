@@ -75,6 +75,7 @@ def _html_to_text(html: str) -> str:
         "required": ["url"],
     },
     read_only=True,
+    concurrency_safe=True,
 )
 def web_fetch(ctx, url: str, max_chars: int = 20_000) -> str:
     if not url.lower().startswith(("http://", "https://")):

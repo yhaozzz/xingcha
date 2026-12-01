@@ -84,10 +84,11 @@ def compact_now(agent) -> bool:
     if not summary:
         return False
 
-    messages[:] = (
+    new_messages = (
         [messages[0]]
         + [{"role": "user", "content": "[Earlier conversation summary]\n" + summary}]
         + [{"role": "assistant", "content": "Understood — continuing from the summary above."}]
         + messages[cut:]
     )
+    agent.session.replace_messages(new_messages, reason="compact", summary=summary)
     return True

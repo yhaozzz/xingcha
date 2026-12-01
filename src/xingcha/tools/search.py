@@ -43,6 +43,7 @@ def _iter_files(root: Path):
         },
     },
     read_only=True,
+    concurrency_safe=True,
 )
 def list_dir(ctx, path: str = ".") -> str:
     target = resolve(ctx, path)
@@ -87,6 +88,7 @@ def list_dir(ctx, path: str = ".") -> str:
         "required": ["pattern"],
     },
     read_only=True,
+    concurrency_safe=True,
 )
 def glob_tool(ctx, pattern: str, path: str = ".") -> str:
     base = resolve(ctx, path)
@@ -140,6 +142,7 @@ def glob_tool(ctx, pattern: str, path: str = ".") -> str:
         "required": ["pattern"],
     },
     read_only=True,
+    concurrency_safe=True,
 )
 def grep(
     ctx,

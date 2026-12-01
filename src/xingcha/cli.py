@@ -22,6 +22,7 @@ commands:
   /exit      leave the session
   /clear     wipe the conversation history
   /compact   force context compaction now
+  /trace     show the session event log, usage and tool timings
   /todos     show the current todo list
 
 anything else is sent to the agent as a task.
@@ -51,6 +52,13 @@ def _parser() -> argparse.ArgumentParser:
         const="latest",
         metavar="SESSION_ID",
         help="resume a session (default: most recent)",
+    )
+    parser.add_argument(
+        "--fork",
+        nargs="?",
+        const="latest",
+        metavar="SESSION_ID",
+        help="fork a session into a new one (default: most recent)",
     )
     parser.add_argument("--cwd", help="working directory for the agent")
     parser.add_argument("--no-color", action="store_true", help="disable colors")
@@ -97,7 +105,17 @@ def main(argv: list[str] | None = None) -> int:
     cwd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
 
     session: Session | None = None
-    if args.resume:
+    if args.fork:
+        try:
+            base = Session.load(args.fork)
+        except (FileNotFoundError, ValueError, OSError) as exc:
+            print(f"xingcha: cannot fork: {exc}", file=sys.stderr)
+            return 2
+        session = base.fork()
+        saved_cwd = Path(base.cwd)
+        if saved_cwd.is_dir():
+            cwd = saved_cwd
+    elif args.resume:
         try:
             session = Session.load(args.resume)
         except (FileNotFoundError, ValueError, OSError) as exc:
@@ -165,9 +183,7 @@ def _repl(agent: Agent, ui: UI, session: Session) -> int:
                 print(HELP_TEXT)
             elif command == "/clear":
                 if ui.confirm("Clear conversation history?") == "yes":
-                    session.messages.clear()
-                    session.todos.clear()
-                    session.title = ""
+                    session.clear()
                     session.save()
                     ui.info("cleared")
             elif command == "/compact":
@@ -175,6 +191,9 @@ def _repl(agent: Agent, ui: UI, session: Session) -> int:
                     ui.info("compacted")
                 else:
                     ui.warn("nothing to compact")
+            elif command == "/trace":
+                for line in session.trace_lines():
+                    print(line)
             elif command == "/todos":
                 if not session.todos:
                     ui.info("(no todos)")
@@ -194,8 +213,9 @@ def _repl(agent: Agent, ui: UI, session: Session) -> int:
         except KeyboardInterrupt:
             ui.flush_stream()
             if session.messages and session.messages[-1].get("role") == "user":
-                session.messages.append(
-                    {"role": "assistant", "content": "[Interrupted by user]"}
+                session.append_assistant_message(
+                    [{"type": "text", "text": "[Interrupted by user]"}],
+                    model=agent.llm.model,
                 )
             session.save()
             ui.warn("interrupted")

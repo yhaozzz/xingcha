@@ -45,6 +45,9 @@ class FakeSession:
         self.messages = []
         self.todos = []
 
+    def set_todos(self, todos):
+        self.todos = todos
+
     def save(self):
         pass
 

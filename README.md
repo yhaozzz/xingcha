@@ -87,11 +87,12 @@ xingcha [任务...]                    交互式或单次执行
       --permission ask|auto|deny   覆盖权限模式
       --yes                        等价于 --permission auto
       --resume [SESSION_ID]        恢复会话（默认最近一个）
+      --fork [SESSION_ID]          复制会话前缀开新会话（默认最近一个）
       --cwd DIR                    指定工作目录
       --no-color                   关闭彩色输出
 ```
 
-交互模式命令：`/help`、`/exit`、`/clear`、`/compact`、`/todos`。
+交互模式命令：`/help`、`/exit`、`/clear`、`/compact`、`/trace`、`/todos`。
 
 ## 工具
 
@@ -119,10 +120,14 @@ xingcha [任务...]                    交互式或单次执行
 
 ## 上下文与会话
 
-- 每轮开始前估算 token，超过阈值（默认 12 万 × 0.85）自动把较早的对话压缩成摘要，
-  保留最近几条和原始任务，长任务不会撑爆上下文。
-- 每一轮后自动保存到 `~/.xingcha/sessions/<id>.json`，`--resume` 可继续。
+- 会话是**追加式事件日志** `~/.xingcha/sessions/<id>.jsonl`：消息和待办都是日志的投影，
+  日志是唯一真源；失败的模型请求记为 `assistant/attempt`，不进入模型上下文。
+- 每轮开始前估算 token，超过阈值（默认 12 万 × 0.85）自动压缩；压缩写入一条
+  `messages/replace` 视图事件，原始历史仍然保留、可追溯。
+- 每一轮后自动追加保存；`--resume` 继续，`--fork` 从会话前缀开新分支，原会话不受影响。
+- `/trace` 查看事件轨迹、token 用量（含缓存命中字段）和每个工具的耗时。
 - 子代理（`task` 工具）跑在独立的临时会话里，只把结论回传给主代理，节省主上下文。
+- 旧版 `sessions/<id>.json` 仍可读取，并在下次保存时自动迁移为 JSONL。
 
 ## 目录结构
 
@@ -132,6 +137,7 @@ xingcha/
 ├─ config.example.toml
 ├─ pyproject.toml
 ├─ tests/                   # pytest 单元测试
+├─ docs/                    # 设计笔记（DeepSeek Harness 调研）
 └─ src/xingcha/
    ├─ cli.py                # 命令行入口 / REPL
    ├─ config.py             # 配置加载与校验
@@ -150,6 +156,7 @@ xingcha/
    │  ├─ paths.py           # 路径解析助手
    │  ├─ files.py           # read_file / write_file / edit_file
    │  ├─ search.py          # list_dir / glob / grep
+   │  ├─ guards.py          # 危险命令守卫（pre-execute 策略钩子）
    │  ├─ shell.py           # bash
    │  ├─ web.py             # web_fetch
    │  ├─ todo.py            # todo_write
@@ -184,7 +191,8 @@ def my_tool(ctx, x: str) -> str:
 ## 测试
 
 `uv sync` 会安装 pytest（dev 组）。单元测试不联网，覆盖配置加载、文件工具
-（含 CRLF 保留）、搜索工具、权限模式和内置工具注册：
+（含 CRLF 保留）、搜索工具、权限模式、工具参数校验、危险命令守卫，
+以及会话事件投影 / fork / 旧格式迁移 / trace：
 
 ```powershell
 uv run pytest
@@ -194,8 +202,8 @@ uv run pytest
 
 - 目前只支持 Anthropic Messages 协议（这也是 Claude Code 使用的协议）；
   OpenAI 兼容端点可后续在 `core/llm.py` 增加适配。
-- 工具串行执行（一个 assistant 轮次里的多个 tool_use 依次运行）。
-- 暂无 MCP、hooks、TUI 界面。
+- 只读工具在一个批次内并行执行；写文件、命令等非并发安全工具仍串行。
+- 暂无 MCP、用户自定义 hooks、TUI 界面。
 
 ## License
 

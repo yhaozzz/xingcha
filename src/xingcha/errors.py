@@ -17,3 +17,7 @@ class LLMError(XingchaError):
 
 class ToolError(XingchaError):
     """A tool refused or failed to execute."""
+
+    def __init__(self, message: str, *, code: str = "TOOL_ERROR"):
+        super().__init__(message)
+        self.code = code
