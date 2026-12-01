@@ -1,0 +1,218 @@
+# 星槎 · Xingcha
+
+[中文](README.md) · **English**
+
+Xingcha (星槎) comes from the Jin-dynasty *Bowuzhi*: someone rode a raft and
+reached the Milky Way. The name means "a boat bound for the stars" — a
+standalone general-purpose agent covering the core of Claude Code: reading and
+writing files, running commands, searching code, fetching web pages, keeping a
+todo list, delegating to subagents, compacting context, and saving/resuming
+sessions.
+
+It does not depend on Claude Code. It talks to models over the **Anthropic
+Messages protocol**. The default configuration points at DeepSeek's official
+compatibility endpoint `https://api.deepseek.com/anthropic` with the
+`deepseek-flash` model — the same endpoint Claude Code uses on this machine.
+Any Anthropic-compatible endpoint (official API, proxy, gateway) works by
+editing `config.toml`.
+
+## Quick start
+
+```powershell
+git clone https://github.com/yhaozzz/xingcha.git
+cd xingcha
+
+# The repository contains no secrets: copy the example config and add your key
+Copy-Item config.example.toml config.toml
+
+uv sync
+
+# Interactive (shows the large 星槎 banner)
+uv run xingcha
+
+# One-shot
+uv run xingcha "count the .py files under src and print the three largest"
+
+# Auto-approve everything (unattended / batch use)
+uv run xingcha --yes "translate the TODO section of the README into English"
+
+# Resume the most recent session
+uv run xingcha --resume
+```
+
+The banner appears in interactive terminals only: the Chinese name uses
+embedded half-block art (rendered from SimSun, with a lavender → ice blue →
+mint gradient) and a large or small variant chosen by terminal width — no font
+or imaging library is needed at runtime. Any other text falls back to a figlet
+latin font. Configure it under `[ui]`.
+
+## Configuration
+
+`config.toml` is not in the repository (it is `.gitignore`d). Copy the example
+and add your key first:
+
+```powershell
+Copy-Item config.example.toml config.toml
+```
+
+Options:
+
+```toml
+[provider]
+base_url  = "https://api.deepseek.com/anthropic"
+api_key   = "sk-..."
+model     = "deepseek-flash"
+max_tokens = 8192
+
+[permissions]
+mode = "ask"   # ask | auto | deny
+
+[shell]
+program = "auto"   # auto | powershell | bash
+timeout = 120
+
+[ui]
+banner = true      # show the large banner on startup
+text   = "星槎"    # Chinese text uses the embedded art; other text falls back to figlet
+font   = "slant"   # figlet fallback font: slant / big / standard / small / ansi_shadow / script / doom
+```
+
+Precedence: CLI flags > environment variables > config file > defaults.
+Environment variables: `XINGCHA_BASE_URL` / `XINGCHA_API_KEY` /
+`XINGCHA_MODEL` (legacy `ASTRA_*` / `MYAGENT_*` names are still accepted), and
+also `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL`.
+
+> `base_url` must include the `/anthropic` suffix (DeepSeek compatibility-layer
+> path rule). On 401 check `api_key`; on 404 check that `base_url` is complete.
+
+## Command line
+
+```
+xingcha [task...]                    interactive or one-shot
+  -c, --config PATH                config file
+  -m, --model NAME                 override the model
+      --base-url URL               override the endpoint
+      --permission ask|auto|deny   override the permission mode
+      --yes                        shorthand for --permission auto
+      --resume [SESSION_ID]        resume a session (default: latest)
+      --cwd DIR                    working directory for the agent
+      --no-color                   disable colored output
+```
+
+Interactive commands: `/help`, `/exit`, `/clear`, `/compact`, `/todos`.
+
+## Tools
+
+| Tool | What it does | Confirmation |
+|---|---|---|
+| `read_file` | Read a file with numbered lines | No |
+| `write_file` | Write or overwrite a whole file | Yes |
+| `edit_file` | Exact string replacement | Yes |
+| `list_dir` | List a directory | No |
+| `glob` | Find files by pattern, e.g. `**/*.py` | No |
+| `grep` | Regex search file contents | No |
+| `bash` | Run shell commands (PowerShell by default on Windows) | Yes |
+| `web_fetch` | Fetch a page as readable text | No |
+| `todo_write` | Maintain a task checklist | No |
+| `task` | Delegate a self-contained subtask to a subagent | No (the subagent's own actions are still permission-gated) |
+
+`bash` hard-blocks clearly destructive commands (`rm -rf /`, formatting a
+disk, shutdown, ...) in every mode.
+
+## Permission model
+
+- Default `ask`: prompts `y/n/a` before writing, editing or running commands
+  (a = always allow that tool for this session).
+- `auto`: never asks; useful with `--yes` for batch runs.
+- `deny`: read-only; blocks all writes and commands.
+- In a non-interactive terminal, operations that need confirmation are denied
+  unless `--yes` is given.
+
+## Context and sessions
+
+- Before each turn the token count is estimated; past a threshold (default
+  120k × 0.85) older turns are summarized and replaced, keeping the original
+  task and the most recent turns, so long tasks do not overflow the context.
+- Every turn is saved to `~/.xingcha/sessions/<id>.json`; `--resume` continues.
+- The `task` tool runs subagents in a separate temporary session and returns
+  only their conclusion, keeping the main context small.
+
+## Layout
+
+```
+xingcha/
+├─ config.toml              # local config (contains a secret, gitignored)
+├─ config.example.toml
+├─ pyproject.toml
+├─ tests/                   # pytest unit tests
+└─ src/xingcha/
+   ├─ cli.py                # CLI entry / REPL
+   ├─ config.py             # config loading and validation
+   ├─ errors.py             # shared exception types
+   ├─ util.py               # shared helpers (truncation, ...)
+   ├─ core/                 # engine
+   │  ├─ agent.py           # main loop, tool dispatch, subagents
+   │  ├─ llm.py             # Anthropic-protocol client (streaming)
+   │  ├─ prompt.py          # system prompt
+   │  ├─ permissions.py     # permission decisions
+   │  ├─ compact.py         # context compaction
+   │  └─ session.py         # session persistence
+   ├─ tools/                # capabilities
+   │  ├─ __init__.py        # package entry: exports registry, loads built-ins
+   │  ├─ registry.py        # Tool definition and @tool decorator
+   │  ├─ paths.py           # path helpers
+   │  ├─ files.py           # read_file / write_file / edit_file
+   │  ├─ search.py          # list_dir / glob / grep
+   │  ├─ shell.py           # bash
+   │  ├─ web.py             # web_fetch
+   │  ├─ todo.py            # todo_write
+   │  └─ subagent.py        # task
+   └─ ui/                   # terminal presentation
+      ├─ console.py         # output, tool rendering, confirmation
+      ├─ banner.py          # startup banner and gradient
+      └─ cjk_art.py         # embedded 星槎 art
+```
+
+## Adding a tool
+
+Create a module under `src/xingcha/tools/` (e.g. `my_tools.py`), register it
+with `@tool`, then add the module name to the import list in
+`tools/__init__.py`:
+
+```python
+from .registry import tool
+
+@tool(
+    "my_tool",
+    "What this tool does; the model uses this to decide when to call it",
+    {"type": "object", "properties": {"x": {"type": "string"}}, "required": ["x"]},
+    read_only=True,   # read-only tools skip the permission prompt
+)
+def my_tool(ctx, x: str) -> str:
+    return f"got {x}, cwd={ctx.cwd}"
+```
+
+`ctx` exposes `ctx.cwd`, `ctx.config`, `ctx.ui`, `ctx.session`, `ctx.llm`,
+`ctx.depth` and `ctx.spawn_subagent(description, prompt)`.
+
+## Tests
+
+`uv sync` installs pytest (dev group). The unit tests run offline and cover
+config loading, file tools (including CRLF preservation), search tools,
+permission modes and built-in tool registration:
+
+```powershell
+uv run pytest
+```
+
+## Known limitations
+
+- Only the Anthropic Messages protocol is supported (the protocol Claude Code
+  uses); OpenAI-compatible endpoints could be added in `core/llm.py`.
+- Tools run serially (multiple tool_use blocks in one assistant turn execute
+  one after another).
+- No MCP, hooks or TUI yet.
+
+## License
+
+MIT
