@@ -1,7 +1,7 @@
 """Full-screen Textual UI (optional dependency).
 
 Install with ``uv sync --extra tui``. The agent runs in a worker thread while
-the UI renders a scrollable transcript, a status bar and a permission modal.
+the UI renders a styled transcript, a live status bar and a permission modal.
 """
 
 from __future__ import annotations
@@ -27,7 +27,47 @@ from ..core.agent import Agent
 from ..core.llm import LLM
 from ..core.permissions import PermissionManager
 from ..core.session import Session
+from .banner import render_ascii
 from .console import describe
+
+
+TEXT = "#e5e7eb"
+DIM = "#94a3b8"
+MUTED = "#64748b"
+ACCENT = "#8b9cf7"
+CYAN = "#93c5fd"
+LAVENDER = "#c4b5fd"
+MINT = "#a7f3d0"
+AMBER = "#fbbf24"
+RED = "#fca5a5"
+PINK = "#f0abfc"
+
+ASSISTANT_STYLE = TEXT
+USER_STYLE = f"bold {LAVENDER}"
+TOOL_STYLE = f"bold {CYAN}"
+RESULT_STYLE = DIM
+ERROR_STYLE = f"bold {RED}"
+INFO_STYLE = f"italic {MUTED}"
+
+_GRADIENT_STOPS = ((196, 181, 253), (147, 197, 253), (167, 243, 208))
+
+
+def _lerp(a, b, t):
+    return tuple(round(x + (y - x) * t) for x, y in zip(a, b))
+
+
+def _gradient(count: int) -> list[str]:
+    if count <= 1:
+        return [LAVENDER]
+    colors = []
+    for index in range(count):
+        t = index / (count - 1)
+        if t <= 0.5:
+            rgb = _lerp(_GRADIENT_STOPS[0], _GRADIENT_STOPS[1], t * 2)
+        else:
+            rgb = _lerp(_GRADIENT_STOPS[1], _GRADIENT_STOPS[2], (t - 0.5) * 2)
+        colors.append("#%02x%02x%02x" % rgb)
+    return colors
 
 
 class TuiUI:
@@ -39,51 +79,61 @@ class TuiUI:
     def __init__(self, app: "XingchaTUI"):
         self.app = app
         self._buffer: list[str] = []
+        self._buffered = 0
 
-    def _write(self, text: str, style: str | None = None) -> None:
+    def _write(self, content, style: str | None = None) -> None:
         try:
-            self.app.call_from_thread(self.app.write_log, text, style)
+            self.app.call_from_thread(self.app.write_log, content, style)
         except RuntimeError:
             try:
-                self.app.write_log(text, style)
+                self.app.write_log(content, style)
             except Exception:
                 pass
 
     def stream_text(self, text: str) -> None:
         self._buffer.append(text)
+        self._buffered += len(text)
+        if self._buffered >= 120:
+            self.flush_stream()
 
     def flush_stream(self) -> None:
         if not self._buffer:
             return
         text = "".join(self._buffer)
         self._buffer.clear()
-        self._write(text)
+        self._buffered = 0
+        self._write(Text(text, style=ASSISTANT_STYLE))
 
     def info(self, text: str) -> None:
         self.flush_stream()
-        self._write(text, "dim")
+        self._write(Text(str(text), style=INFO_STYLE))
 
     def warn(self, text: str) -> None:
         self.flush_stream()
-        self._write(text, "yellow")
+        self._write(Text(str(text), style=f"italic {AMBER}"))
 
     def error(self, text: str) -> None:
         self.flush_stream()
-        self._write(text, "red")
+        self._write(Text(str(text), style=ERROR_STYLE))
 
     def tool_start(self, name: str, args: dict) -> None:
         self.flush_stream()
         detail = describe(name, args)
-        self._write(f"\n⏺ {name}{('  ' + detail) if detail else ''}")
+        line = Text()
+        line.append("⏺ ", style=TOOL_STYLE)
+        line.append(name, style=TOOL_STYLE)
+        if detail:
+            line.append("  " + detail, style=DIM)
+        self._write(line)
 
     def tool_end(self, result: str, is_error: bool) -> None:
         text = str(result).rstrip("\n")
         lines = text.splitlines() or [""]
-        style = "red" if is_error else "dim"
+        style = ERROR_STYLE if is_error else RESULT_STYLE
         for line in lines[:8]:
-            self._write("  " + line[:160], style)
+            self._write(Text("  " + line[:160], style=style))
         if len(lines) > 8:
-            self._write(f"  … (+{len(lines) - 8} lines)", "dim")
+            self._write(Text(f"  … (+{len(lines) - 8} lines)", style=INFO_STYLE))
 
     def confirm(self, question: str) -> str:
         holder: dict = {}
@@ -112,11 +162,12 @@ class ConfirmScreen(ModalScreen[str]):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="confirm-dialog"):
+            yield Static("权限确认", id="confirm-title")
             yield Static(self.question, id="confirm-question")
             with Horizontal(id="confirm-buttons"):
-                yield Button("Yes", id="yes", variant="success")
-                yield Button("No", id="no", variant="error")
-                yield Button("Always", id="always", variant="primary")
+                yield Button("允许", id="yes", variant="success")
+                yield Button("拒绝", id="no", variant="error")
+                yield Button("总是允许", id="always", variant="primary")
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(event.button.id or "no")
@@ -127,26 +178,81 @@ class ConfirmScreen(ModalScreen[str]):
 
 class XingchaTUI(App):
     TITLE = "星槎 · Xingcha"
+    SUB_TITLE = "autonomous agent"
+    BINDINGS = [
+        ("ctrl+q", "quit", "Quit"),
+        ("ctrl+l", "clear_log", "Clear"),
+    ]
     CSS = """
+    Screen {
+        background: #0b1020;
+        color: #e5e7eb;
+    }
+    Header {
+        background: #141a2e;
+        color: #c4b5fd;
+    }
+    Footer {
+        background: #141a2e;
+        color: #94a3b8;
+    }
     #log {
         height: 1fr;
-        border: round $accent;
-        padding: 0 1;
+        margin: 1 2 0 2;
+        padding: 1 2;
+        background: #0f1528;
+        border: round #8b9cf7;
     }
-    #input { dock: bottom; }
+    #status {
+        height: 1;
+        margin: 0 2;
+        padding: 0 1;
+        background: #0b1020;
+        color: #93c5fd;
+    }
+    #input-row {
+        height: 3;
+        margin: 0 2 1 2;
+        padding: 0 1;
+        background: #141a2e;
+        border: round #8b9cf7;
+    }
+    #prompt {
+        width: 3;
+        content-align: center middle;
+        color: #a7f3d0;
+    }
+    #input {
+        border: none;
+        background: #141a2e;
+        color: #e5e7eb;
+    }
     ConfirmScreen {
         align: center middle;
-        background: $background 60%;
+        background: #000000 70%;
     }
     #confirm-dialog {
-        width: 70%;
+        width: 64;
         height: auto;
-        padding: 1 2;
-        background: $surface;
-        border: round $accent;
+        padding: 2 3;
+        background: #141a2e;
+        border: round #f0abfc;
     }
-    #confirm-buttons { height: auto; }
-    #confirm-buttons Button { margin: 0 1 0 0; }
+    #confirm-title {
+        color: #f0abfc;
+        text-style: bold;
+        padding-bottom: 1;
+    }
+    #confirm-question {
+        color: #e5e7eb;
+        padding-bottom: 1;
+    }
+    #confirm-buttons {
+        height: auto;
+    }
+    #confirm-buttons Button {
+        margin-right: 1;
+    }
     """
 
     def __init__(self, cfg: Config, cwd: Path, session: Session):
@@ -162,7 +268,10 @@ class XingchaTUI(App):
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         yield RichLog(id="log", markup=False, wrap=True)
-        yield Input(placeholder="输入任务，/exit 退出", id="input")
+        yield Static("", id="status")
+        with Horizontal(id="input-row"):
+            yield Static("›", id="prompt")
+            yield Input(placeholder="输入任务，/help 查看命令，/exit 退出", id="input")
         yield Footer()
 
     def on_mount(self) -> None:
@@ -180,19 +289,55 @@ class XingchaTUI(App):
             ui=self.ui,
             cwd=self.cwd,
         )
-        self.write_log(
-            f"星槎 · {self.cfg.provider.protocol} · {self.cfg.provider.model}"
-        )
-        self.write_log(f"cwd {self.cwd} · 权限 {self.cfg.permissions.mode}")
-        self.write_log("输入任务；/help 帮助，/exit 退出")
+        self._write_banner()
+        self._refresh_status(busy=False)
         self.query_one("#input", Input).focus()
 
-    def write_log(self, text: str, style: str | None = None) -> None:
+    def _write_banner(self) -> None:
+        art = render_ascii("XINGCHA", "slant")
+        if art:
+            lines = art.splitlines()
+            for line, color in zip(lines, _gradient(len(lines))):
+                self.write_log(Text(line, style=color))
+        title = Text()
+        title.append("  星槎 ", style=f"bold {LAVENDER}")
+        title.append("· ", style=MUTED)
+        title.append(self.cfg.provider.protocol, style=CYAN)
+        title.append(" · ", style=MUTED)
+        title.append(self.cfg.provider.model, style=MINT)
+        title.append(f"   cwd {self.cwd}", style=MUTED)
+        self.write_log(title)
+        self.write_log(Text("  输入任务，/help 帮助，/exit 退出", style=INFO_STYLE))
+
+    def _refresh_status(self, busy: bool) -> None:
+        status = Text()
+        status.append("● ", style=AMBER if busy else MINT)
+        status.append("working…" if busy else "idle", style=DIM)
+        status.append("   ·   ", style=MUTED)
+        status.append(
+            f"{self.cfg.provider.protocol} · {self.cfg.provider.model}",
+            style=CYAN,
+        )
+        status.append("   ·   ", style=MUTED)
+        status.append(f"perm {self.cfg.permissions.mode}", style=LAVENDER)
+        status.append("   ·   ", style=MUTED)
+        status.append(str(self.cwd), style=MUTED)
+        try:
+            self.query_one("#status", Static).update(status)
+        except Exception:
+            pass
+
+    def write_log(self, content, style: str | None = None) -> None:
         log = self.query_one("#log", RichLog)
-        if style:
-            log.write(Text(str(text), style=style))
+        if isinstance(content, Text):
+            log.write(content)
+        elif style:
+            log.write(Text(str(content), style=style))
         else:
-            log.write(str(text))
+            log.write(str(content))
+
+    def action_clear_log(self) -> None:
+        self.query_one("#log", RichLog).clear()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         text = event.value.strip()
@@ -203,22 +348,29 @@ class XingchaTUI(App):
             self.exit()
             return
         if text == "/help":
-            self.write_log("/exit  /clear  /trace  /help")
+            self.write_log(
+                Text(
+                    "/exit 退出   /clear 清空会话   /trace 查看轨迹   /help 帮助",
+                    style=INFO_STYLE,
+                )
+            )
             return
         if text == "/clear":
             self.session.clear()
             self.session.save()
-            self.write_log("cleared")
+            self.write_log(Text("会话已清空", style=INFO_STYLE))
             return
         if text == "/trace":
             for line in self.session.trace_lines():
-                self.write_log(line)
+                self.write_log(Text(line, style=RESULT_STYLE))
             return
         if self._busy:
-            self.write_log("busy: wait for the current task", "yellow")
+            self.write_log(Text("busy：等当前任务完成", style=f"italic {AMBER}"))
             return
         self._busy = True
-        self.write_log(f"\n› {text}")
+        self.write_log(Text(""))
+        self.write_log(Text("› " + text, style=USER_STYLE))
+        self._refresh_status(busy=True)
         self.run_task(text)
 
     @work(thread=True, exclusive=True)
@@ -228,11 +380,17 @@ class XingchaTUI(App):
                 self.agent.run(text)
         except Exception as exc:
             try:
-                self.call_from_thread(self.write_log, f"error: {exc}", "red")
+                self.call_from_thread(
+                    self.write_log, f"error: {exc}", ERROR_STYLE
+                )
             except RuntimeError:
                 pass
         finally:
             self._busy = False
+            try:
+                self.call_from_thread(self._refresh_status, False)
+            except RuntimeError:
+                pass
 
     def ask_confirm(self, question: str, holder: dict, done: threading.Event) -> None:
         waiter = (holder, done)
