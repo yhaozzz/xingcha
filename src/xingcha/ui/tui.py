@@ -11,6 +11,7 @@ from pathlib import Path
 
 try:
     from rich.text import Text
+    from rich.theme import Theme
     from textual import work
     from textual.app import App, ComposeResult
     from textual.containers import Horizontal, Vertical
@@ -52,6 +53,22 @@ ERROR_STYLE = f"bold {RED}"
 INFO_STYLE = f"italic {DIM}"
 
 _GRADIENT_STOPS = ((139, 92, 246), (56, 189, 248), (45, 212, 191))
+
+_MARKDOWN_THEME = Theme(
+    {
+        "markdown.code": "bold #0f766e on #e6f0ee",
+        "markdown.code_block": "#1f2937 on #f0f6f4",
+        "markdown.block_quote": "italic #64748b",
+        "markdown.link": "underline #6366f1",
+        "markdown.h1": "bold #0f766e",
+        "markdown.h2": "bold #0f766e",
+        "markdown.h3": "bold #334155",
+        "markdown.item.bullet": "bold #a78bfa",
+        "markdown.item.number": "bold #a78bfa",
+        "markdown.hr": "#cbd5e1",
+    },
+    inherit=True,
+)
 
 
 def _lerp(a, b, t):
@@ -273,6 +290,10 @@ class XingchaTUI(App):
         yield Footer()
 
     def on_mount(self) -> None:
+        try:
+            self.console.push_theme(_MARKDOWN_THEME)
+        except Exception:
+            pass
         try:
             self.theme = "textual-light"
         except Exception:

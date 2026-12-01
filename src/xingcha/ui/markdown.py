@@ -149,4 +149,4 @@ def render_assistant(text: str):
     converted = latex_to_unicode(text.strip())
     if not converted:
         return Text("")
-    return Markdown(converted)
+    return Markdown(converted, code_theme="default")
