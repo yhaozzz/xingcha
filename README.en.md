@@ -124,6 +124,7 @@ Interactive commands: `/help`, `/exit`, `/clear`, `/compact`, `/trace`, `/todos`
 | `web_fetch` | Fetch a page as readable text | No |
 | `todo_write` | Maintain a task checklist | No |
 | `task` | Delegate a self-contained subtask to a subagent | No (the subagent's own actions are still permission-gated) |
+| `workflow` | Run an ordered multi-step subagent plan and return each report | No (inner actions are still permission-gated) |
 | `skill` | Load a project skill (Markdown instructions) by name | No |
 
 `bash` hard-blocks clearly destructive commands (`rm -rf /`, formatting a
@@ -204,7 +205,8 @@ xingcha/
    │  ├─ web.py             # web_fetch
    │  ├─ skills.py          # skill (load on demand)
    │  ├─ todo.py            # todo_write
-   │  └─ subagent.py        # task
+   │  ├─ subagent.py        # task
+   │  └─ workflow.py        # workflow (sequential multi-step plan)
    └─ ui/                   # terminal presentation
       ├─ console.py         # output, tool rendering, confirmation
       ├─ banner.py          # startup banner and gradient
@@ -239,8 +241,8 @@ def my_tool(ctx, x: str) -> str:
 config layering / profiles / secret masking, file tools (including CRLF
 preservation), search tools, permission modes and rules, tool argument
 validation, destructive-shell guards, workspace constraints, skills and
-project instructions, plus session event projection / fork / legacy migration /
-trace:
+project instructions, workflow orchestration, plus session event projection /
+fork / legacy migration / trace:
 
 ```powershell
 uv run pytest
@@ -252,6 +254,8 @@ uv run pytest
   uses); OpenAI-compatible endpoints could be added in `core/llm.py`.
 - Read-only tools run in parallel within a batch; mutating tools (writes,
   shell, ...) stay serial.
+- `workflow` runs its subagents sequentially; parallel orchestration is not
+  implemented yet.
 - No MCP, user-defined hooks or TUI yet.
 
 ## License

@@ -112,7 +112,7 @@
 
 ### P2
 
-7. 脚本式子代理编排（workflow 雏形）、任务板（Agent Teams）、MCP、多 provider。
+7. 脚本式子代理编排（workflow 雏形，已在 0.4.0 落地顺序版）、任务板（Agent Teams）、MCP、多 provider。
 8. 结构化 trace 界面 / TUI。
 
 ### 暂不做

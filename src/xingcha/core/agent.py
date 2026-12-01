@@ -28,6 +28,8 @@ from .skills import discover_skills, format_skill_list
 
 MAX_TOOL_RESULT_CHARS = 50_000
 MAX_SUBAGENT_RESULT_CHARS = 20_000
+MAX_STEP_RESULT_CHARS = 12_000
+MAX_WORKFLOW_STEPS = 8
 MAX_PARALLEL_TOOLS = 4
 
 
@@ -69,7 +71,9 @@ class Agent:
             project_notes=instructions,
             skills=format_skill_list(self.skills),
         )
-        self.tools = schemas(exclude={"task"} if depth >= 2 else None)
+        self.tools = schemas(
+            exclude={"task", "workflow"} if depth >= 2 else None
+        )
 
     # -- main loop -------------------------------------------------------
     def run(self, user_input: str) -> str:
@@ -323,10 +327,7 @@ class Agent:
         return serialized
 
     # -- subagents -------------------------------------------------------
-    def spawn_subagent(self, description: str, prompt: str) -> str:
-        if self.depth >= 2:
-            return "Error: subagent depth limit reached."
-        self.ui.info(f"↳ subagent: {description}")
+    def _run_subagent(self, prompt: str) -> str:
         sub_session = Session.new(self.cwd)
         sub_agent = Agent(
             config=self.config,
@@ -339,14 +340,82 @@ class Agent:
             persist=False,
             stream_ui=False,
         )
+        return sub_agent.run(prompt)
+
+    def spawn_subagent(self, description: str, prompt: str) -> str:
+        if self.depth >= 2:
+            return "Error: subagent depth limit reached."
+        self.ui.info(f"↳ subagent: {description}")
         try:
-            result = sub_agent.run(prompt)
+            result = self._run_subagent(prompt)
         except Exception as exc:
             return f"Subagent failed: {type(exc).__name__}: {exc}"
         self.ui.info(f"↰ subagent done: {description}")
         return (
             f"Subagent '{description}' finished.\n\n"
             + cap(result.strip() or "(no output)", MAX_SUBAGENT_RESULT_CHARS)
+        )
+
+    def run_workflow(self, name: str, steps: list) -> str:
+        """Run sequential subagent steps and return a combined report."""
+        if self.depth >= 2:
+            return "Error: workflow depth limit reached."
+        if not isinstance(steps, list) or not steps:
+            return "Error: workflow needs at least one step."
+        if len(steps) > MAX_WORKFLOW_STEPS:
+            return f"Error: at most {MAX_WORKFLOW_STEPS} steps per workflow."
+        cleaned: list[tuple[str, str]] = []
+        for index, step in enumerate(steps, 1):
+            if not isinstance(step, dict):
+                return f"Error: step {index} must be an object."
+            title = str(step.get("title", "")).strip() or f"step {index}"
+            prompt = str(step.get("prompt", "")).strip()
+            if not prompt:
+                return f"Error: step {index} has an empty prompt."
+            cleaned.append((title, prompt))
+
+        workflow_name = str(name or "workflow").strip() or "workflow"
+        self.session.append_event(
+            "workflow/start",
+            name=workflow_name,
+            steps=[title for title, _prompt in cleaned],
+        )
+        self.ui.info(f"⚙ workflow: {workflow_name} ({len(cleaned)} step(s))")
+
+        reports: list[str] = []
+        ok = True
+        for index, (title, prompt) in enumerate(cleaned, 1):
+            self.ui.info(f"  step {index}/{len(cleaned)}: {title}")
+            try:
+                result = self._run_subagent(prompt)
+                status = "ok"
+            except Exception as exc:
+                result = f"Subagent failed: {type(exc).__name__}: {exc}"
+                status = "error"
+                ok = False
+            self.session.append_event(
+                "workflow/step",
+                index=index,
+                title=title,
+                status=status,
+                chars=len(result),
+            )
+            reports.append(
+                f"### {index}. {title} [{status}]\n"
+                + cap(result.strip() or "(no output)", MAX_STEP_RESULT_CHARS)
+            )
+
+        status = "completed" if ok else "error"
+        self.session.append_event(
+            "workflow/end",
+            name=workflow_name,
+            status=status,
+            steps=len(cleaned),
+        )
+        self.ui.info(f"⚙ workflow {status}: {workflow_name}")
+        return (
+            f"Workflow '{workflow_name}' {status} ({len(cleaned)} step(s)).\n\n"
+            + "\n\n".join(reports)
         )
 
     # -- persistence -----------------------------------------------------

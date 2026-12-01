@@ -1,3 +1,3 @@
 """Xingcha (星槎): a self-contained autonomous agent."""
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

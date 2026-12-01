@@ -114,6 +114,7 @@ xingcha [任务...]                    交互式或单次执行
 | `web_fetch` | 抓取网页并转成可读文本 | 否 |
 | `todo_write` | 维护任务清单 | 否 |
 | `task` | 派发子代理执行独立子任务 | 否（子代理内部操作仍受权限控制） |
+| `workflow` | 按顺序运行多步子代理计划，返回各步报告 | 否（内部操作仍受权限控制） |
 | `skill` | 按名称加载项目 skill（Markdown 指令） | 否 |
 
 `bash` 对明显危险的操作（`rm -rf /`、格式化磁盘、关机等）做硬拦截，任何模式下都拒绝。
@@ -180,7 +181,8 @@ xingcha/
    │  ├─ web.py             # web_fetch
    │  ├─ skills.py          # skill（按需加载）
    │  ├─ todo.py            # todo_write
-   │  └─ subagent.py        # task
+   │  ├─ subagent.py        # task
+   │  ├─ workflow.py        # workflow（顺序多步计划）
    └─ ui/                   # 终端呈现
       ├─ console.py         # 输出、工具渲染、确认交互
       ├─ banner.py          # 启动大字与渐变着色
@@ -212,7 +214,7 @@ def my_tool(ctx, x: str) -> str:
 
 `uv sync` 会安装 pytest（dev 组）。单元测试不联网，覆盖配置分层 / profile / 密钥打码、
 文件工具（含 CRLF 保留）、搜索工具、权限模式与规则、工具参数校验、危险命令守卫、
-工作区约束、skills 与项目指令，以及会话事件投影 / fork / 旧格式迁移 / trace：
+工作区约束、skills 与项目指令、workflow 编排，以及会话事件投影 / fork / 旧格式迁移 / trace：
 
 ```powershell
 uv run pytest
@@ -223,6 +225,7 @@ uv run pytest
 - 目前只支持 Anthropic Messages 协议（这也是 Claude Code 使用的协议）；
   OpenAI 兼容端点可后续在 `core/llm.py` 增加适配。
 - 只读工具在一个批次内并行执行；写文件、命令等非并发安全工具仍串行。
+- `workflow` 目前按步骤顺序执行子代理；并行编排暂未实现。
 - 暂无 MCP、用户自定义 hooks、TUI 界面。
 
 ## License

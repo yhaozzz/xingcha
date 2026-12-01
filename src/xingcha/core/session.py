@@ -157,6 +157,10 @@ class Session:
     ) -> None:
         self._append("assistant/attempt", error=error, code=code, model=model)
 
+    def append_event(self, type_: str, **payload) -> dict:
+        """Append a custom event for extensions such as workflows."""
+        return self._append(type_, **payload)
+
     def replace_messages(
         self, messages: list[dict], reason: str = "replace", **extra
     ) -> None:
@@ -316,6 +320,21 @@ class Session:
                 )
             elif kind == "todos/replace":
                 detail = f"todos updated ({len(event.get('todos') or [])})"
+            elif kind == "workflow/start":
+                detail = (
+                    f"workflow {event.get('name', '?')!r} "
+                    f"({len(event.get('steps') or [])} step(s))"
+                )
+            elif kind == "workflow/step":
+                detail = (
+                    f"step {event.get('index', '?')} {event.get('title', '?')!r} "
+                    f"{event.get('status', '?')} ({event.get('chars', 0)} chars)"
+                )
+            elif kind == "workflow/end":
+                detail = (
+                    f"workflow {event.get('name', '?')!r} "
+                    f"{event.get('status', '?')}"
+                )
             elif kind == "session/start":
                 detail = f"session {event.get('id', '?')} cwd={event.get('cwd', '?')}"
             elif kind == "session/fork":

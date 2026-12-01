@@ -29,6 +29,8 @@ web pages, keep a todo list, and delegate self-contained subtasks to a subagent.
   finish them.
 - task delegates a self-contained investigation to a subagent that returns only
   its conclusion. Use it to keep your own context small.
+- workflow runs a named multi-step plan with one subagent per step and returns
+  each report; use it for work with clear sequential phases.
 - skill loads a project skill (a Markdown instruction file) by name when the
   project lists one that fits the task.
 

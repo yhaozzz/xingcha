@@ -18,4 +18,5 @@ def test_builtin_tools_registered():
         "todo_write",
         "task",
         "skill",
+        "workflow",
     } <= names
