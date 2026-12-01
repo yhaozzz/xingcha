@@ -47,6 +47,10 @@ uv run xingcha --resume
 Copy-Item config.example.toml config.toml
 ```
 
+配置文件按层合并（后者覆盖前者）：`~/.xingcha/config.toml` → `./config.toml` → `./xingcha.toml`。
+再用 `--profile fast`（或 `XINGCHA_PROFILE`、`[agent] profile`）叠加命名 profile。
+`xingcha --dump-config` 输出最终配置（密钥打码）。
+
 配置项：
 
 ```toml
@@ -69,8 +73,8 @@ text   = "星槎"    # 中文大字使用内置字符画；换成其他文字回
 font   = "slant"   # figlet 回退字体：slant / big / standard / small / ansi_shadow / script / doom
 ```
 
-优先级：命令行参数 > 环境变量 > 配置文件 > 默认值。
-环境变量：`XINGCHA_BASE_URL` / `XINGCHA_API_KEY` / `XINGCHA_MODEL`
+优先级：命令行参数 > 环境变量 > profile > 配置层 > 默认值。
+环境变量：`XINGCHA_BASE_URL` / `XINGCHA_API_KEY` / `XINGCHA_MODEL` / `XINGCHA_PROFILE`
 （旧的 `ASTRA_*` / `MYAGENT_*` 名字仍兼容），也接受
 `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL`。
 
@@ -84,7 +88,9 @@ xingcha [任务...]                    交互式或单次执行
   -c, --config PATH                指定配置文件
   -m, --model NAME                 覆盖模型名
       --base-url URL               覆盖接口地址
-      --permission ask|auto|deny   覆盖权限模式
+      --permission ask|auto|deny|plan  覆盖权限模式
+      --profile NAME               选择配置 profile
+      --dump-config                打印最终配置（密钥打码）后退出
       --yes                        等价于 --permission auto
       --resume [SESSION_ID]        恢复会话（默认最近一个）
       --fork [SESSION_ID]          复制会话前缀开新会话（默认最近一个）
@@ -108,6 +114,7 @@ xingcha [任务...]                    交互式或单次执行
 | `web_fetch` | 抓取网页并转成可读文本 | 否 |
 | `todo_write` | 维护任务清单 | 否 |
 | `task` | 派发子代理执行独立子任务 | 否（子代理内部操作仍受权限控制） |
+| `skill` | 按名称加载项目 skill（Markdown 指令） | 否 |
 
 `bash` 对明显危险的操作（`rm -rf /`、格式化磁盘、关机等）做硬拦截，任何模式下都拒绝。
 
@@ -116,7 +123,17 @@ xingcha [任务...]                    交互式或单次执行
 - 默认 `ask`：写文件、改文件、执行命令前弹出 `y/n/a`（a = 本次会话内该工具全部放行）。
 - `auto`：不再询问，适合 `--yes` 批处理。
 - `deny`：只读模式，拒绝一切写操作和命令。
+- `plan`：只读模式，适合先让 agent 出方案；写操作和命令都会被拒绝。
+- 规则：`allow` / `deny` 列表，如 `"bash:git status*"`、`"write_file:*.env"`；
+  deny 优先，`--yes` 也拦得住。
+- `workspace`：约束 `path` / `cwd` 参数在目录内（对 shell 命令文本不是强制沙箱）。
 - 非交互终端（如脚本管道）下，需要确认的操作默认拒绝，除非显式 `--yes`。
+
+## 项目指令与 skills
+
+- 启动时自动读取工作目录及上级的 `XINGCHA.md` / `AGENTS.md`，追加到系统提示词（最多 32KB）。
+- `~/.xingcha/skills/` 与 `<项目>/.xingcha/skills/` 下的 `SKILL.md` / `*.md` 会作为 skill 列出；
+  agent 通过 `skill` 工具按需加载正文。项目目录同名 skill 覆盖用户目录。
 
 ## 上下文与会话
 
@@ -147,6 +164,8 @@ xingcha/
    │  ├─ agent.py           # 主循环、工具调度、子代理
    │  ├─ llm.py             # Anthropic 协议客户端（流式）
    │  ├─ prompt.py          # 系统提示词
+   │  ├─ instructions.py    # XINGCHA.md / AGENTS.md 加载
+   │  ├─ skills.py          # skill 发现与解析
    │  ├─ permissions.py     # 权限判定
    │  ├─ compact.py         # 上下文压缩
    │  └─ session.py         # 会话持久化
@@ -159,6 +178,7 @@ xingcha/
    │  ├─ guards.py          # 危险命令守卫（pre-execute 策略钩子）
    │  ├─ shell.py           # bash
    │  ├─ web.py             # web_fetch
+   │  ├─ skills.py          # skill（按需加载）
    │  ├─ todo.py            # todo_write
    │  └─ subagent.py        # task
    └─ ui/                   # 终端呈现
@@ -190,9 +210,9 @@ def my_tool(ctx, x: str) -> str:
 
 ## 测试
 
-`uv sync` 会安装 pytest（dev 组）。单元测试不联网，覆盖配置加载、文件工具
-（含 CRLF 保留）、搜索工具、权限模式、工具参数校验、危险命令守卫，
-以及会话事件投影 / fork / 旧格式迁移 / trace：
+`uv sync` 会安装 pytest（dev 组）。单元测试不联网，覆盖配置分层 / profile / 密钥打码、
+文件工具（含 CRLF 保留）、搜索工具、权限模式与规则、工具参数校验、危险命令守卫、
+工作区约束、skills 与项目指令，以及会话事件投影 / fork / 旧格式迁移 / trace：
 
 ```powershell
 uv run pytest

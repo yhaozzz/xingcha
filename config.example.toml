@@ -1,9 +1,13 @@
 # 星槎（Xingcha）配置示例。
 # 复制为 config.toml 后填入真实值。config.toml 已被 .gitignore 忽略。
 #
-# 查找顺序：--config 指定 > 当前目录 config.toml > ~/.xingcha/config.toml
-# 覆盖优先级：命令行参数 > 环境变量 > 配置文件 > 内置默认值
-# 环境变量支持：XINGCHA_BASE_URL / XINGCHA_API_KEY / XINGCHA_MODEL
+# 配置分层（后者覆盖前者）：
+#   1. ~/.xingcha/config.toml
+#   2. ./config.toml
+#   3. ./xingcha.toml
+# 再叠加选中的 profile（--profile / XINGCHA_PROFILE / [agent] profile），
+# 最后是环境变量与命令行参数。用 `xingcha --dump-config` 查看最终结果（密钥打码）。
+# 环境变量支持：XINGCHA_BASE_URL / XINGCHA_API_KEY / XINGCHA_MODEL / XINGCHA_PROFILE
 #              （旧的 ASTRA_* / MYAGENT_* 名字仍兼容），
 #              以及 ANTHROPIC_BASE_URL / ANTHROPIC_AUTH_TOKEN / ANTHROPIC_MODEL
 
@@ -25,12 +29,19 @@ max_turns = 100            # 单次任务最多工具循环轮数
 max_context_tokens = 120000
 compact_ratio = 0.85       # 估算 token 超过 max_context_tokens 的该比例时自动压缩
 # system_prompt_extra = "追加到系统提示词的内容"
+# profile = "fast"         # 默认 profile（也可用 --profile 或 XINGCHA_PROFILE）
 
 [permissions]
 # ask  : 写文件和执行命令前询问（默认）
 # auto : 全部放行（等价于命令行 --yes）
 # deny : 拒绝所有写操作和命令执行，只允许只读工具
+# plan : 只读模式；拒绝写操作和命令，适合先让 agent 出方案
 mode = "ask"
+# 规则格式 "工具" 或 "工具:通配模式"，deny 优先（即使 --yes 也生效）。
+# 可用工具：read_file write_file edit_file list_dir glob grep bash web_fetch todo_write task skill
+# allow = ["bash:git status*", "bash:uv run *"]
+# deny = ["bash:rm *", "write_file:*.env"]
+# workspace = "."   # 约束 path/cwd 参数在此目录内；不构成对 shell 命令文本的安全沙箱
 
 [shell]
 # auto | powershell | bash
@@ -44,3 +55,8 @@ banner = true
 text = "星槎"
 # figlet 字体（仅在回退时使用）：slant / big / standard / small / ansi_shadow / script / doom
 font = "slant"
+
+# 命名 profile：用 --profile fast 选择，或在 [agent] 里设 profile = "fast"
+# [profiles.fast.provider]
+# model = "deepseek-flash"
+# max_tokens = 4096

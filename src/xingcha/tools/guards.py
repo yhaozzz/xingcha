@@ -8,6 +8,7 @@ allow.
 from __future__ import annotations
 
 import re
+from pathlib import Path
 
 from .registry import pre_execute_hook
 
@@ -51,4 +52,37 @@ def guard_dangerous_shell(ctx, tool, args):
             f"refusing to run a potentially destructive command ({reason}); "
             "ask the user to run it manually if it is intended"
         )
+    return None
+
+
+@pre_execute_hook
+def guard_workspace(ctx, tool, args):
+    """Keep path arguments inside ``permissions.workspace`` when configured.
+
+    This is an advisory constraint for tool arguments, not an OS sandbox:
+    shell commands can still reach outside paths unless the OS isolates them.
+    """
+    permissions = getattr(getattr(ctx, "config", None), "permissions", None)
+    workspace = getattr(permissions, "workspace", "") if permissions else ""
+    if not workspace:
+        return None
+    root = Path(workspace).expanduser()
+    if not root.is_absolute():
+        root = ctx.cwd / root
+    root = root.resolve()
+    for key in ("path", "cwd"):
+        value = args.get(key)
+        if not isinstance(value, str) or not value:
+            continue
+        target = Path(value).expanduser()
+        if not target.is_absolute():
+            target = ctx.cwd / target
+        target = target.resolve()
+        try:
+            target.relative_to(root)
+        except ValueError:
+            return (
+                f"path '{value}' is outside the agent workspace ({root}); "
+                "change permissions.workspace or ask the user"
+            )
     return None

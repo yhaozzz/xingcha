@@ -64,7 +64,7 @@ class FakeConfig:
             temperature=None,
             auth_scheme="auto",
         )
-        self.permissions = Obj(mode="ask")
+        self.permissions = Obj(mode="ask", allow=[], deny=[], workspace="")
         self.ui = Obj(banner=False, text="星槎", font="slant")
 
 

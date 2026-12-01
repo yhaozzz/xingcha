@@ -1,23 +1,34 @@
 """Configuration loading.
 
-Lookup order for the file: --config > ./config.toml > ~/.xingcha/config.toml.
-Value precedence: CLI overrides > environment variables > file > defaults.
+File layers (later layers win), unless ``--config`` is given:
+
+1. ``~/.xingcha/config.toml``
+2. ``./config.toml``
+3. ``./xingcha.toml``
+
+A selected profile (``--profile``, ``XINGCHA_PROFILE`` or ``[agent] profile``)
+is deep-merged on top of the file layers, then environment variables and CLI
+overrides apply. Use ``dump_config()`` to inspect the resolved result with the
+API key masked.
 """
 
 from __future__ import annotations
 
+import copy
+import json
 import os
 import tomllib
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 from .errors import ConfigError
 
 
 CONFIG_NAME = "config.toml"
+PROJECT_OVERRIDE_NAME = "xingcha.toml"
 HOME_CONFIG = Path.home() / ".xingcha" / CONFIG_NAME
 
-_VALID_MODES = {"ask", "auto", "deny"}
+_VALID_MODES = {"ask", "auto", "deny", "plan"}
 _VALID_SHELLS = {"auto", "powershell", "bash"}
 _VALID_AUTH = {"auto", "bearer", "x-api-key"}
 
@@ -42,7 +53,10 @@ class AgentConfig:
 
 @dataclass
 class PermissionConfig:
-    mode: str = "ask"  # ask | auto | deny
+    mode: str = "ask"  # ask | auto | deny | plan
+    allow: list[str] = field(default_factory=list)
+    deny: list[str] = field(default_factory=list)
+    workspace: str = ""
 
 
 @dataclass
@@ -65,63 +79,85 @@ class Config:
     permissions: PermissionConfig = field(default_factory=PermissionConfig)
     shell: ShellConfig = field(default_factory=ShellConfig)
     ui: UIConfig = field(default_factory=UIConfig)
-    source: Path | None = None
+    profile: str = ""
+    sources: list[Path] = field(default_factory=list)
 
 
-def _find_config(explicit: str | None) -> Path | None:
+def _layer_paths(explicit: str | None) -> list[Path]:
     if explicit:
         path = Path(explicit).expanduser()
         if not path.is_file():
             raise ConfigError(f"config file not found: {path}")
-        return path
-    cwd_config = Path.cwd() / CONFIG_NAME
-    if cwd_config.is_file():
-        return cwd_config
-    if HOME_CONFIG.is_file():
-        return HOME_CONFIG
-    return None
+        return [path]
+    candidates = [
+        HOME_CONFIG,
+        Path.cwd() / CONFIG_NAME,
+        Path.cwd() / PROJECT_OVERRIDE_NAME,
+    ]
+    layers: list[Path] = []
+    for path in candidates:
+        if path.is_file() and path not in layers:
+            layers.append(path)
+    return layers
+
+
+def _deep_merge(base: dict, overlay: dict) -> dict:
+    result = copy.deepcopy(base)
+    for key, value in overlay.items():
+        if isinstance(value, dict) and isinstance(result.get(key), dict):
+            result[key] = _deep_merge(result[key], value)
+        else:
+            result[key] = copy.deepcopy(value)
+    return result
+
+
+def _section(data: dict, name: str) -> dict:
+    value = data.get(name)
+    return value if isinstance(value, dict) else {}
 
 
 def _apply(cfg: Config, data: dict) -> None:
-    provider = data.get("provider") or {}
-    if isinstance(provider, dict):
-        for key in ("base_url", "api_key", "model", "auth_scheme"):
-            if key in provider:
-                setattr(cfg.provider, key, str(provider[key]))
-        if "max_tokens" in provider:
-            cfg.provider.max_tokens = int(provider["max_tokens"])
-        if "temperature" in provider:
-            cfg.provider.temperature = float(provider["temperature"])
+    provider = _section(data, "provider")
+    for key in ("base_url", "api_key", "model", "auth_scheme"):
+        if key in provider:
+            setattr(cfg.provider, key, str(provider[key]))
+    if "max_tokens" in provider:
+        cfg.provider.max_tokens = int(provider["max_tokens"])
+    if "temperature" in provider:
+        cfg.provider.temperature = float(provider["temperature"])
 
-    agent = data.get("agent") or {}
-    if isinstance(agent, dict):
-        for key in ("max_turns", "max_context_tokens"):
-            if key in agent:
-                setattr(cfg.agent, key, int(agent[key]))
-        if "compact_ratio" in agent:
-            cfg.agent.compact_ratio = float(agent["compact_ratio"])
-        if "system_prompt_extra" in agent:
-            cfg.agent.system_prompt_extra = str(agent["system_prompt_extra"])
+    agent = _section(data, "agent")
+    for key in ("max_turns", "max_context_tokens"):
+        if key in agent:
+            setattr(cfg.agent, key, int(agent[key]))
+    if "compact_ratio" in agent:
+        cfg.agent.compact_ratio = float(agent["compact_ratio"])
+    if "system_prompt_extra" in agent:
+        cfg.agent.system_prompt_extra = str(agent["system_prompt_extra"])
 
-    permissions = data.get("permissions") or {}
-    if isinstance(permissions, dict) and "mode" in permissions:
+    permissions = _section(data, "permissions")
+    if "mode" in permissions:
         cfg.permissions.mode = str(permissions["mode"])
+    if isinstance(permissions.get("allow"), list):
+        cfg.permissions.allow = [str(item) for item in permissions["allow"]]
+    if isinstance(permissions.get("deny"), list):
+        cfg.permissions.deny = [str(item) for item in permissions["deny"]]
+    if "workspace" in permissions:
+        cfg.permissions.workspace = str(permissions["workspace"])
 
-    shell = data.get("shell") or {}
-    if isinstance(shell, dict):
-        if "program" in shell:
-            cfg.shell.program = str(shell["program"])
-        if "timeout" in shell:
-            cfg.shell.timeout = int(shell["timeout"])
+    shell = _section(data, "shell")
+    if "program" in shell:
+        cfg.shell.program = str(shell["program"])
+    if "timeout" in shell:
+        cfg.shell.timeout = int(shell["timeout"])
 
-    ui = data.get("ui") or {}
-    if isinstance(ui, dict):
-        if "banner" in ui:
-            cfg.ui.banner = bool(ui["banner"])
-        if "text" in ui:
-            cfg.ui.text = str(ui["text"])
-        if "font" in ui:
-            cfg.ui.font = str(ui["font"])
+    ui = _section(data, "ui")
+    if "banner" in ui:
+        cfg.ui.banner = bool(ui["banner"])
+    if "text" in ui:
+        cfg.ui.text = str(ui["text"])
+    if "font" in ui:
+        cfg.ui.font = str(ui["font"])
 
 
 def _first(*values: str | None) -> str | None:
@@ -138,20 +174,41 @@ def load_config(
     api_key: str | None = None,
     model: str | None = None,
     permission_mode: str | None = None,
+    profile: str | None = None,
+    require_api_key: bool = True,
 ) -> Config:
-    cfg = Config()
-
-    source = _find_config(path)
-    if source is not None:
+    data: dict = {}
+    sources: list[Path] = []
+    for layer in _layer_paths(path):
         try:
-            with source.open("rb") as fh:
-                data = tomllib.load(fh)
+            with layer.open("rb") as fh:
+                layer_data = tomllib.load(fh)
         except tomllib.TOMLDecodeError as exc:
-            raise ConfigError(f"invalid TOML in {source}: {exc}") from exc
-        cfg.source = source
-        _apply(cfg, data)
+            raise ConfigError(f"invalid TOML in {layer}: {exc}") from exc
+        data = _deep_merge(data, layer_data)
+        sources.append(layer)
 
     env = os.environ
+    agent_data = _section(data, "agent")
+    selected_profile = _first(
+        profile,
+        env.get("XINGCHA_PROFILE"),
+        str(agent_data.get("profile") or ""),
+    ) or ""
+    if selected_profile:
+        profiles = data.get("profiles")
+        if not isinstance(profiles, dict) or selected_profile not in profiles:
+            available = sorted(profiles) if isinstance(profiles, dict) else []
+            raise ConfigError(
+                f"unknown profile {selected_profile!r}; available: {available}"
+            )
+        overlay = profiles[selected_profile]
+        if isinstance(overlay, dict):
+            data = _deep_merge(data, overlay)
+
+    cfg = Config(sources=sources, profile=selected_profile)
+    _apply(cfg, data)
+
     cfg.provider.base_url = _first(
         base_url,
         env.get("XINGCHA_BASE_URL"),
@@ -199,7 +256,7 @@ def load_config(
         raise ConfigError("provider.max_tokens must be positive")
     if cfg.agent.compact_ratio <= 0 or cfg.agent.compact_ratio > 1:
         raise ConfigError("agent.compact_ratio must be in (0, 1]")
-    if not cfg.provider.api_key:
+    if require_api_key and not cfg.provider.api_key:
         raise ConfigError(
             "no API key configured. Put api_key in config.toml, or set "
             "XINGCHA_API_KEY / ASTRA_API_KEY / MYAGENT_API_KEY / "
@@ -209,3 +266,19 @@ def load_config(
         raise ConfigError("provider.model is empty")
 
     return cfg
+
+
+def _mask(secret: str) -> str:
+    if not secret:
+        return ""
+    if len(secret) <= 8:
+        return "***"
+    return f"{secret[:4]}…{secret[-4:]}"
+
+
+def dump_config(cfg: Config) -> str:
+    """Resolved configuration as JSON, with the API key masked."""
+    data = asdict(cfg)
+    data["provider"]["api_key"] = _mask(cfg.provider.api_key)
+    data["sources"] = [str(item) for item in cfg.sources]
+    return json.dumps(data, ensure_ascii=False, indent=2)

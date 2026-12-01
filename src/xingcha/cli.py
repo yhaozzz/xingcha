@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 from . import __version__
-from .config import ConfigError, load_config
+from .config import ConfigError, dump_config, load_config
 from .core.agent import Agent
 from .core.llm import LLM
 from .core.permissions import PermissionManager
@@ -41,7 +41,13 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("-m", "--model", help="override model name")
     parser.add_argument("--base-url", help="override API base URL")
     parser.add_argument(
-        "--permission", choices=["ask", "auto", "deny"], help="permission mode"
+        "--permission", choices=["ask", "auto", "deny", "plan"], help="permission mode"
+    )
+    parser.add_argument("--profile", metavar="NAME", help="config profile to apply")
+    parser.add_argument(
+        "--dump-config",
+        action="store_true",
+        help="print the resolved config (secrets masked) and exit",
     )
     parser.add_argument(
         "--yes", action="store_true", help="shorthand for --permission auto"
@@ -97,10 +103,16 @@ def main(argv: list[str] | None = None) -> int:
             base_url=args.base_url,
             model=args.model,
             permission_mode=permission_mode,
+            profile=args.profile,
+            require_api_key=not args.dump_config,
         )
     except ConfigError as exc:
         print(f"xingcha: {exc}", file=sys.stderr)
         return 2
+
+    if args.dump_config:
+        print(dump_config(cfg))
+        return 0
 
     cwd = Path(args.cwd).expanduser().resolve() if args.cwd else Path.cwd()
 
@@ -143,7 +155,12 @@ def main(argv: list[str] | None = None) -> int:
         config=cfg,
         llm=LLM(cfg.provider),
         session=session,
-        permissions=PermissionManager(cfg.permissions.mode, ui),
+        permissions=PermissionManager(
+            cfg.permissions.mode,
+            ui,
+            allow=cfg.permissions.allow,
+            deny=cfg.permissions.deny,
+        ),
         ui=ui,
         cwd=cwd,
     )

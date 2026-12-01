@@ -29,6 +29,8 @@ web pages, keep a todo list, and delegate self-contained subtasks to a subagent.
   finish them.
 - task delegates a self-contained investigation to a subagent that returns only
   its conclusion. Use it to keep your own context small.
+- skill loads a project skill (a Markdown instruction file) by name when the
+  project lists one that fits the task.
 
 ## Working style
 - Work step by step and check results before moving on. If a command fails,
@@ -52,7 +54,13 @@ you assumed.
 """
 
 
-def build_system_prompt(cwd: Path, extra: str = "", subagent: bool = False) -> str:
+def build_system_prompt(
+    cwd: Path,
+    extra: str = "",
+    subagent: bool = False,
+    project_notes: str = "",
+    skills: str = "",
+) -> str:
     shell = "powershell.exe" if os.name == "nt" else "bash"
     environment = (
         "## Environment\n"
@@ -63,6 +71,10 @@ def build_system_prompt(cwd: Path, extra: str = "", subagent: bool = False) -> s
         f"- Today: {_dt.date.today().isoformat()}"
     )
     parts = [BASE_PROMPT, environment]
+    if skills.strip():
+        parts.append(skills.strip())
+    if project_notes.strip():
+        parts.append("## Project instructions\n\n" + project_notes.strip())
     if subagent:
         parts.append(SUBAGENT_NOTE)
     if extra.strip():

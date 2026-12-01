@@ -22,4 +22,4 @@ from .registry import (  # noqa: F401
 )
 
 # Importing tool modules registers their handlers. Order defines tool order.
-from . import files, search, shell, subagent, todo, web, guards  # noqa: E402,F401
+from . import files, search, shell, skills, subagent, todo, web, guards  # noqa: E402,F401

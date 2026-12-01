@@ -19,10 +19,12 @@ from ..tools import (
 from ..ui.console import UI
 from ..util import cap
 from .compact import compact_now, maybe_compact
+from .instructions import load_project_instructions
 from .llm import LLM
 from .permissions import PermissionManager
 from .prompt import build_system_prompt
 from .session import Session
+from .skills import discover_skills, format_skill_list
 
 MAX_TOOL_RESULT_CHARS = 50_000
 MAX_SUBAGENT_RESULT_CHARS = 20_000
@@ -58,8 +60,14 @@ class Agent:
         self.depth = depth
         self.persist = persist
         self.stream_ui = stream_ui
+        self.skills = discover_skills(self.cwd)
+        instructions, _instruction_paths = load_project_instructions(self.cwd)
         self.system = build_system_prompt(
-            self.cwd, config.agent.system_prompt_extra, subagent=depth > 0
+            self.cwd,
+            config.agent.system_prompt_extra,
+            subagent=depth > 0,
+            project_notes=instructions,
+            skills=format_skill_list(self.skills),
         )
         self.tools = schemas(exclude={"task"} if depth >= 2 else None)
 

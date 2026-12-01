@@ -55,6 +55,11 @@ and add your key first:
 Copy-Item config.example.toml config.toml
 ```
 
+Config files are layered (later layers win): `~/.xingcha/config.toml` →
+`./config.toml` → `./xingcha.toml`. A named profile selected with
+`--profile fast` (or `XINGCHA_PROFILE`, or `[agent] profile`) is merged on top.
+`xingcha --dump-config` prints the resolved result with the API key masked.
+
 Options:
 
 ```toml
@@ -77,10 +82,11 @@ text   = "星槎"    # Chinese text uses the embedded art; other text falls back
 font   = "slant"   # figlet fallback font: slant / big / standard / small / ansi_shadow / script / doom
 ```
 
-Precedence: CLI flags > environment variables > config file > defaults.
+Precedence: CLI flags > environment variables > profile > file layers > defaults.
 Environment variables: `XINGCHA_BASE_URL` / `XINGCHA_API_KEY` /
-`XINGCHA_MODEL` (legacy `ASTRA_*` / `MYAGENT_*` names are still accepted), and
-also `ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL`.
+`XINGCHA_MODEL` / `XINGCHA_PROFILE` (legacy `ASTRA_*` / `MYAGENT_*` names are
+still accepted), and also
+`ANTHROPIC_BASE_URL` / `ANTHROPIC_AUTH_TOKEN` / `ANTHROPIC_MODEL`.
 
 > `base_url` must include the `/anthropic` suffix (DeepSeek compatibility-layer
 > path rule). On 401 check `api_key`; on 404 check that `base_url` is complete.
@@ -92,7 +98,9 @@ xingcha [task...]                    interactive or one-shot
   -c, --config PATH                config file
   -m, --model NAME                 override the model
       --base-url URL               override the endpoint
-      --permission ask|auto|deny   override the permission mode
+      --permission ask|auto|deny|plan  override the permission mode
+      --profile NAME               config profile to apply
+      --dump-config                print the resolved config (secrets masked) and exit
       --yes                        shorthand for --permission auto
       --resume [SESSION_ID]        resume a session (default: latest)
       --fork [SESSION_ID]          fork a session into a new one (default: latest)
@@ -116,6 +124,7 @@ Interactive commands: `/help`, `/exit`, `/clear`, `/compact`, `/trace`, `/todos`
 | `web_fetch` | Fetch a page as readable text | No |
 | `todo_write` | Maintain a task checklist | No |
 | `task` | Delegate a self-contained subtask to a subagent | No (the subagent's own actions are still permission-gated) |
+| `skill` | Load a project skill (Markdown instructions) by name | No |
 
 `bash` hard-blocks clearly destructive commands (`rm -rf /`, formatting a
 disk, shutdown, ...) in every mode.
@@ -126,8 +135,22 @@ disk, shutdown, ...) in every mode.
   (a = always allow that tool for this session).
 - `auto`: never asks; useful with `--yes` for batch runs.
 - `deny`: read-only; blocks all writes and commands.
+- `plan`: read-only; blocks writes and commands so the agent can propose a plan.
+- Rules: `allow` / `deny` lists such as `"bash:git status*"` or
+  `"write_file:*.env"`; deny wins even with `--yes`.
+- `workspace`: keeps `path` / `cwd` arguments inside a directory (advisory for
+  shell command text, not a hard sandbox).
 - In a non-interactive terminal, operations that need confirmation are denied
   unless `--yes` is given.
+
+## Project instructions and skills
+
+- `XINGCHA.md` / `AGENTS.md` are loaded from the working directory and its
+  ancestors and appended to the system prompt (up to 32KB).
+- `SKILL.md` / `*.md` files under `~/.xingcha/skills/` and
+  `<project>/.xingcha/skills/` are listed as skills; the agent loads one on
+  demand with the `skill` tool. A project skill overrides a user skill with the
+  same name.
 
 ## Context and sessions
 
@@ -165,6 +188,8 @@ xingcha/
    │  ├─ agent.py           # main loop, tool dispatch, subagents
    │  ├─ llm.py             # Anthropic-protocol client (streaming)
    │  ├─ prompt.py          # system prompt
+   │  ├─ instructions.py    # XINGCHA.md / AGENTS.md loader
+   │  ├─ skills.py          # skill discovery and parsing
    │  ├─ permissions.py     # permission decisions
    │  ├─ compact.py         # context compaction
    │  └─ session.py         # session persistence
@@ -177,6 +202,7 @@ xingcha/
    │  ├─ guards.py          # destructive-shell guard (pre-execute policy hook)
    │  ├─ shell.py           # bash
    │  ├─ web.py             # web_fetch
+   │  ├─ skills.py          # skill (load on demand)
    │  ├─ todo.py            # todo_write
    │  └─ subagent.py        # task
    └─ ui/                   # terminal presentation
@@ -210,9 +236,11 @@ def my_tool(ctx, x: str) -> str:
 ## Tests
 
 `uv sync` installs pytest (dev group). The unit tests run offline and cover
-config loading, file tools (including CRLF preservation), search tools,
-permission modes, tool argument validation, destructive-shell guards, and
-session event projection / fork / legacy migration / trace:
+config layering / profiles / secret masking, file tools (including CRLF
+preservation), search tools, permission modes and rules, tool argument
+validation, destructive-shell guards, workspace constraints, skills and
+project instructions, plus session event projection / fork / legacy migration /
+trace:
 
 ```powershell
 uv run pytest

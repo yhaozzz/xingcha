@@ -17,4 +17,5 @@ def test_builtin_tools_registered():
         "web_fetch",
         "todo_write",
         "task",
+        "skill",
     } <= names
