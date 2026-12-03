@@ -10,3 +10,5 @@ build/
 *.egg-info/
 Thumbs.db
 desktop.ini
+*.exe
+.edge-tmp/

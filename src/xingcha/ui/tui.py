@@ -14,11 +14,11 @@ try:
     from rich.rule import Rule
     from rich.text import Text
     from rich.theme import Theme
-    from textual import work
+    from textual import events, work
     from textual.app import App, ComposeResult
     from textual.containers import Horizontal, Vertical
     from textual.screen import ModalScreen
-    from textual.widgets import Button, Footer, Header, Input, RichLog, Static
+    from textual.widgets import Button, Footer, Header, RichLog, Static, TextArea
 except ImportError as exc:  # pragma: no cover - depends on optional extra
     raise ImportError(
         "TUI requires the optional dependency: uv sync --extra tui "
@@ -31,6 +31,7 @@ from ..core.llm import LLM
 from ..core.permissions import PermissionManager
 from ..core.session import Session
 from .banner import render_ascii
+from .clipboard import copy_to_system_clipboard
 from .console import describe
 from .markdown import render_assistant
 
@@ -118,6 +119,7 @@ class TuiUI:
             return
         text = "".join(self._buffer)
         self._buffer.clear()
+        self.app._last_assistant_text = text
         self._write(render_assistant(text))
 
     def info(self, text: str) -> None:
@@ -164,6 +166,23 @@ class TuiUI:
         return holder.get("answer", "no")
 
 
+class PromptArea(TextArea):
+    """Multiline prompt: Enter submits, Shift+Enter / Ctrl+J inserts a newline."""
+
+    async def _on_key(self, event: events.Key) -> None:
+        if event.key == "enter":
+            event.stop()
+            event.prevent_default()
+            self.app.submit_input()
+            return
+        if event.key in ("shift+enter", "ctrl+j"):
+            event.stop()
+            event.prevent_default()
+            self.insert("\n")
+            return
+        await super()._on_key(event)
+
+
 class ConfirmScreen(ModalScreen[str]):
     BINDINGS = [
         ("y", "answer('yes')", "Yes"),
@@ -200,6 +219,8 @@ class XingchaTUI(App):
         ("ctrl+l", "clear_log", "Clear"),
         ("ctrl+up", "previous_question", "Prev Q"),
         ("ctrl+down", "next_question", "Next Q"),
+        ("f2", "copy_selection", "Copy"),
+        ("f3", "toggle_native_selection", "Native select"),
     ]
     CSS = """
     Screen {
@@ -217,21 +238,32 @@ class XingchaTUI(App):
     }
     #log {
         height: 1fr;
+        min-height: 0;
         margin: 1 2 0 2;
         padding: 1 3;
         background: #ffffff;
         border: round #e2e8f0;
     }
+    #bottom-panel {
+        height: auto;
+        background: #fbfdfc;
+        border-top: solid #e2e8f0;
+        padding: 0 2;
+    }
     #status {
         height: 1;
-        margin: 0 2;
         padding: 0 1;
-        background: #f8fafc;
+        background: #fbfdfc;
         color: #64748b;
     }
+    #input-hint {
+        height: 1;
+        padding: 0 1;
+        color: #94a3b8;
+    }
     #input-row {
-        height: 3;
-        margin: 0 2 1 2;
+        height: 4;
+        margin: 0 0 1 0;
         padding: 0 1;
         background: #ffffff;
         border: round #e2e8f0;
@@ -245,6 +277,8 @@ class XingchaTUI(App):
         border: none;
         background: #ffffff;
         color: #334155;
+        width: 1fr;
+        height: 1fr;
     }
     ConfirmScreen {
         align: center middle;
@@ -284,14 +318,26 @@ class XingchaTUI(App):
         self._busy = False
         self._confirm_waiters: list[tuple[dict, threading.Event]] = []
         self._question_marks: list[int] = []
+        self._last_assistant_text = ""
+        self._native_selection = False
 
     def compose(self) -> ComposeResult:
         yield Header(show_clock=True)
         yield RichLog(id="log", markup=False, wrap=True)
-        yield Static("", id="status")
-        with Horizontal(id="input-row"):
-            yield Static("›", id="prompt")
-            yield Input(placeholder="输入任务，/help 查看命令，/exit 退出", id="input")
+        with Vertical(id="bottom-panel"):
+            yield Static("", id="status")
+            yield Static(
+                "Enter 发送 · Shift+Enter/Ctrl+J 换行 · "
+                "F2 复制 · F3 终端选区 · 停止 /next",
+                id="input-hint",
+            )
+            with Horizontal(id="input-row"):
+                yield Static("›", id="prompt")
+                yield PromptArea(
+                    id="input",
+                    placeholder="输入任务，/help 查看命令，/exit 退出",
+                    show_line_numbers=False,
+                )
         yield Footer()
 
     def on_mount(self) -> None:
@@ -319,7 +365,7 @@ class XingchaTUI(App):
         )
         self._write_banner()
         self._refresh_status(busy=False)
-        self.query_one("#input", Input).focus()
+        self.query_one("#input", PromptArea).focus()
 
     def _write_banner(self) -> None:
         art = render_ascii("XINGCHA", "slant")
@@ -337,8 +383,7 @@ class XingchaTUI(App):
         self.write_log(title)
         self.write_log(
             Text(
-                "  输入任务，/help 帮助，/exit 退出；"
-                "运行中：停止 中断，/next 排到下一轮，其它文字作为补充提醒",
+                "  输入任务，/help 帮助，/exit 退出",
                 style=INFO_STYLE,
             )
         )
@@ -356,6 +401,8 @@ class XingchaTUI(App):
         status.append(f"perm {self.cfg.permissions.mode}", style=LAVENDER)
         status.append("   ·   ", style=MUTED)
         status.append(str(self.cwd), style=MUTED)
+        if self._native_selection:
+            status.append("   ·   终端选区", style=f"bold {AMBER}")
         try:
             self.query_one("#status", Static).update(status)
         except Exception:
@@ -371,12 +418,71 @@ class XingchaTUI(App):
     def action_clear_log(self) -> None:
         self.query_one("#log", RichLog).clear()
 
-    def on_input_submitted(self, event: Input.Submitted) -> None:
-        text = event.value.strip()
-        event.input.value = ""
+    def action_toggle_native_selection(self) -> None:
+        self._native_selection = not self._native_selection
+        driver = self._driver
+        try:
+            if driver is None:
+                return
+            if self._native_selection:
+                driver._disable_mouse_support()
+                self.notify(
+                    "终端选区模式：正常拖选，点击取消；Ctrl+Shift+C 复制；F3 返回"
+                )
+            else:
+                driver._enable_mouse_support()
+                self.notify("已返回应用鼠标模式")
+        except Exception:
+            self.notify("该终端不支持切换鼠标模式")
+        self._refresh_status(busy=self._busy)
+
+    def on_click(self, event: events.Click) -> None:
+        # Textual only clears on an exact down/up match; a tiny pointer jitter
+        # would otherwise leave the selection behind. Single clicks clear;
+        # double/triple clicks are left alone (they select words/lines).
+        if event.chain == 1:
+            self.clear_selection()
+
+    def action_copy_selection(self) -> None:
+        selected = ""
+        try:
+            selected = self.screen.get_selected_text() or ""
+        except Exception:
+            selected = ""
+        text = selected.strip()
+        if not text:
+            text = self._last_assistant_text.strip()
+        if not text:
+            self.notify("没有可复制的内容")
+            return
+        self.copy_to_clipboard(text)
+        copy_to_system_clipboard(text)
+        self.notify("已复制")
+
+    def _transcript_text(self) -> str:
+        parts = []
+        for message in self.session.messages:
+            role = message.get("role")
+            content = message.get("content")
+            if role == "user" and isinstance(content, str):
+                parts.append("你: " + content)
+            elif role == "assistant":
+                for block in content or []:
+                    if isinstance(block, dict) and block.get("type") == "text":
+                        text = str(block.get("text", "")).strip()
+                        if text:
+                            parts.append(text)
+        return "\n\n".join(parts)
+
+    def submit_input(self) -> None:
+        area = self.query_one("#input", PromptArea)
+        text = area.text.strip()
+        area.text = ""
         if not text:
             return
+        self._handle_input(text)
 
+    def _handle_input(self, text: str) -> None:
         if self._busy:
             lowered = text.lower()
             if lowered in ("停止", "stop", "/stop"):
@@ -417,9 +523,9 @@ class XingchaTUI(App):
             self.write_log(
                 Text(
                     "/exit 退出   /clear 清空会话   /trace 轨迹   "
-                    "ctrl+↑ / ctrl+↓ 上/下一个提问   "
-                    "运行中：停止 中断，/next 文字 排到下一轮，其它文字作为补充提醒   "
-                    "/help 帮助",
+                    "/copy 复制最近回复   /copy all 复制全文   "
+                    "ctrl+↑/↓ 提问跳转   F3 终端选区   Esc 取消选区   "
+                    "运行中：停止 中断，/next 排到下一轮，其它文字作为补充提醒",
                     style=INFO_STYLE,
                 )
             )
@@ -432,6 +538,18 @@ class XingchaTUI(App):
         if text == "/trace":
             for line in self.session.trace_lines():
                 self.write_log(Text(line, style=RESULT_STYLE))
+            return
+        if text.lower().startswith("/copy"):
+            if text.lower() == "/copy all":
+                all_text = self._transcript_text()
+                if all_text.strip():
+                    self.copy_to_clipboard(all_text)
+                    copy_to_system_clipboard(all_text)
+                    self.notify("已复制全文")
+                else:
+                    self.notify("没有可复制的内容")
+            else:
+                self.action_copy_selection()
             return
         if self.agent is not None:
             self.agent.reset_cancel()

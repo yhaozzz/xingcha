@@ -1,6 +1,6 @@
 [project]
 name = "xingcha"
-version = "0.7.0"
+version = "0.7.1"
 description = "星槎 Xingcha — a self-contained autonomous agent for Anthropic- and OpenAI-compatible endpoints (default: DeepSeek)."
 authors = [{ name = "yhaozzz" }]
 readme = "README.md"
