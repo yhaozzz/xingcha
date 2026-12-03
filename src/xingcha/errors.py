@@ -21,3 +21,7 @@ class ToolError(XingchaError):
     def __init__(self, message: str, *, code: str = "TOOL_ERROR"):
         super().__init__(message)
         self.code = code
+
+
+class Cancelled(XingchaError):
+    """The current run was cancelled by the user."""

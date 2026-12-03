@@ -335,7 +335,13 @@ class XingchaTUI(App):
         title.append(self.cfg.provider.model, style=MINT)
         title.append(f"   cwd {self.cwd}", style=MUTED)
         self.write_log(title)
-        self.write_log(Text("  输入任务，/help 帮助，/exit 退出", style=INFO_STYLE))
+        self.write_log(
+            Text(
+                "  输入任务，/help 帮助，/exit 退出；"
+                "运行中：停止 中断，/next 排到下一轮，其它文字作为补充提醒",
+                style=INFO_STYLE,
+            )
+        )
 
     def _refresh_status(self, busy: bool) -> None:
         status = Text()
@@ -370,6 +376,40 @@ class XingchaTUI(App):
         event.input.value = ""
         if not text:
             return
+
+        if self._busy:
+            lowered = text.lower()
+            if lowered in ("停止", "stop", "/stop"):
+                if self.agent is not None:
+                    self.agent.cancel()
+                self.write_log(Text("正在停止…", style=f"italic {AMBER}"))
+            elif lowered.startswith("/next "):
+                queued = text[6:].strip()
+                if queued:
+                    if self.agent is not None:
+                        self.agent.followup(queued)
+                    self.write_log(
+                        Text("已排队为下一轮任务：" + queued, style=INFO_STYLE)
+                    )
+                else:
+                    self.write_log(
+                        Text("用法：/next 下一轮的任务", style=INFO_STYLE)
+                    )
+            elif lowered in ("/exit", "/quit", "/q"):
+                if self.agent is not None:
+                    self.agent.cancel()
+                self.exit()
+            else:
+                if self.agent is not None:
+                    self.agent.submit(text)
+                self.write_log(
+                    Text(
+                        "已作为补充提醒排队，将在下一步传给模型：" + text,
+                        style=INFO_STYLE,
+                    )
+                )
+            return
+
         if text in ("/exit", "/quit", "/q"):
             self.exit()
             return
@@ -377,7 +417,9 @@ class XingchaTUI(App):
             self.write_log(
                 Text(
                     "/exit 退出   /clear 清空会话   /trace 轨迹   "
-                    "ctrl+↑ / ctrl+↓ 上/下一个提问   /help 帮助",
+                    "ctrl+↑ / ctrl+↓ 上/下一个提问   "
+                    "运行中：停止 中断，/next 文字 排到下一轮，其它文字作为补充提醒   "
+                    "/help 帮助",
                     style=INFO_STYLE,
                 )
             )
@@ -391,9 +433,8 @@ class XingchaTUI(App):
             for line in self.session.trace_lines():
                 self.write_log(Text(line, style=RESULT_STYLE))
             return
-        if self._busy:
-            self.write_log(Text("busy：等当前任务完成", style=f"italic {AMBER}"))
-            return
+        if self.agent is not None:
+            self.agent.reset_cancel()
         self._busy = True
         self._write_question(text)
         self._refresh_status(busy=True)

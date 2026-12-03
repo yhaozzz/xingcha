@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import os
+import signal
 import subprocess
+import time
 from pathlib import Path
 
 from .registry import tool
+from ..errors import ToolError
 from ..util import cap
 
 MAX_OUTPUT_CHARS = 30_000
@@ -37,6 +40,24 @@ def _decode(data: bytes) -> str:
         return data.decode("utf-8")
     except UnicodeDecodeError:
         return data.decode("gbk", errors="replace")
+
+
+def _kill_tree(proc) -> None:
+    """Kill the shell and its children (a plain kill can orphan the child)."""
+    try:
+        if os.name == "nt":
+            subprocess.run(
+                ["taskkill", "/PID", str(proc.pid), "/T", "/F"],
+                capture_output=True,
+                timeout=5,
+            )
+        else:
+            os.killpg(os.getpgid(proc.pid), signal.SIGKILL)
+    except Exception:
+        try:
+            proc.kill()
+        except OSError:
+            pass
 
 
 @tool(
@@ -81,22 +102,57 @@ def bash(
     seconds = int(timeout or ctx.config.shell.timeout)
     seconds = max(1, min(seconds, 3600))
 
+    if getattr(ctx, "cancel_requested", lambda: False)():
+        raise ToolError("canceled by user", code="CANCELLED")
+
+    popen_kwargs = {}
+    if os.name != "nt":
+        popen_kwargs["start_new_session"] = True
     try:
-        proc = subprocess.run(
+        proc = subprocess.Popen(
             argv,
             cwd=str(workdir),
-            capture_output=True,
-            timeout=seconds,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            **popen_kwargs,
         )
-    except subprocess.TimeoutExpired:
-        return f"Error: command timed out after {seconds}s and was killed."
     except FileNotFoundError as exc:
         return f"Error: shell executable not found: {exc}"
     except OSError as exc:
         return f"Error: cannot run command: {exc}"
 
-    stdout = _decode(proc.stdout)
-    stderr = _decode(proc.stderr)
+    deadline = time.time() + seconds
+    cancelled = False
+    timed_out = False
+    while True:
+        try:
+            stdout_bytes, stderr_bytes = proc.communicate(timeout=0.5)
+            break
+        except subprocess.TimeoutExpired:
+            if getattr(ctx, "cancel_requested", lambda: False)():
+                cancelled = True
+                _kill_tree(proc)
+                try:
+                    stdout_bytes, stderr_bytes = proc.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    stdout_bytes, stderr_bytes = b"", b""
+                break
+            if time.time() >= deadline:
+                timed_out = True
+                _kill_tree(proc)
+                try:
+                    stdout_bytes, stderr_bytes = proc.communicate(timeout=5)
+                except subprocess.TimeoutExpired:
+                    stdout_bytes, stderr_bytes = b"", b""
+                break
+
+    if cancelled:
+        raise ToolError("canceled by user", code="CANCELLED")
+    if timed_out:
+        return f"Error: command timed out after {seconds}s and was killed."
+
+    stdout = _decode(stdout_bytes)
+    stderr = _decode(stderr_bytes)
     parts: list[str] = []
     if stdout.strip():
         parts.append(stdout.rstrip())

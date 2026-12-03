@@ -15,7 +15,7 @@ from typing import Any, Callable
 import httpx
 
 from ..config import ProviderConfig
-from ..errors import LLMError
+from ..errors import Cancelled, LLMError
 
 
 def _content_text(content) -> str:
@@ -227,6 +227,8 @@ class OpenAICompatibleLLM:
                                     entry["arguments"] += function["arguments"]
         except LLMError:
             raise
+        except Cancelled:
+            raise
         except (KeyboardInterrupt, SystemExit):
             raise
         except httpx.HTTPError as exc:
@@ -290,6 +292,8 @@ class OpenAICompatibleLLM:
                     )
                 data = response.json()
         except LLMError:
+            raise
+        except Cancelled:
             raise
         except (KeyboardInterrupt, SystemExit):
             raise

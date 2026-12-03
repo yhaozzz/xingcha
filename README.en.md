@@ -197,6 +197,10 @@ disk, shutdown, ...) in every mode.
   per-tool timings.
 - The `task` tool runs subagents in a separate temporary session and returns
   only their conclusion, keeping the main context small.
+- While a run is in progress, type "stop" (TUI / REPL) or press Ctrl+C (REPL)
+  to cancel it. Other text is a steering reminder delivered on the next step;
+  `/next <text>` queues a new turn after the current one. Long-running bash
+  commands also honour cancellation.
 - Legacy `sessions/<id>.json` snapshots are still readable and migrate to JSONL
   on the next save.
 

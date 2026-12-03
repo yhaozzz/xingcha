@@ -67,3 +67,18 @@ def test_workspace_guard_disabled_without_setting(tmp_path):
     ctx = _workspace_ctx(tmp_path, "")
     tool = REGISTRY["read_file"]
     assert guard_workspace(ctx, tool, {"path": "../outside.txt"}) is None
+
+
+def test_bash_cancel_before_start(tmp_path):
+    from xingcha.tools.shell import bash
+
+    ctx = types.SimpleNamespace(
+        cwd=tmp_path,
+        config=types.SimpleNamespace(
+            shell=types.SimpleNamespace(program="powershell", timeout=5)
+        ),
+        cancel_requested=lambda: True,
+    )
+    with pytest.raises(ToolError) as info:
+        bash(ctx, "echo hi")
+    assert info.value.code == "CANCELLED"

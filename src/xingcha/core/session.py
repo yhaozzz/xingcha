@@ -122,6 +122,10 @@ class Session:
     def append_user_message(self, content: str) -> None:
         self._append("user/message", content=content)
 
+    def append_steer(self, content: str) -> None:
+        """A message the user sent while the agent was already running."""
+        self._append("user/steer", content=content)
+
     def append_assistant_message(
         self,
         content: list[dict],
@@ -197,7 +201,9 @@ class Session:
             if needs_newline:
                 fh.write("\n")
             for event in self.events[self._flushed:]:
-                fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+                line = json.dumps(event, ensure_ascii=False)
+                line = line.encode("utf-8", "replace").decode("utf-8")
+                fh.write(line + "\n")
             fh.flush()
             os.fsync(fh.fileno())
         self._flushed = len(self.events)
@@ -308,6 +314,15 @@ class Session:
                     f"{event.get('name', '?')} {status} "
                     f"{event.get('duration_ms', 0)}ms"
                 )
+            elif kind == "user/steer":
+                detail = f"steer: {str(event.get('content', ''))[:70]}"
+            elif kind == "inbox/claimed":
+                items = ", ".join(str(item) for item in event.get("items") or [])
+                detail = (
+                    f"inbox claimed ({event.get('target', '?')}): {items[:70]}"
+                )
+            elif kind == "run/cancelled":
+                detail = "run cancelled by user"
             elif kind == "assistant/attempt":
                 detail = (
                     f"failed [{event.get('code', '?')}] "
@@ -392,6 +407,21 @@ def derive_messages(events: list[dict]) -> list[dict]:
             if event.get("is_error"):
                 result["is_error"] = True
             pending.append(result)
+        elif kind == "user/steer":
+            text = str(event.get("content", ""))
+            if pending:
+                pending.append({"type": "text", "text": text})
+            elif messages and messages[-1].get("role") == "user":
+                last = messages[-1]
+                content = last.get("content")
+                if isinstance(content, str):
+                    last["content"] = content + "\n\n" + text
+                elif isinstance(content, list):
+                    content.append({"type": "text", "text": text})
+                else:
+                    messages.append({"role": "user", "content": text})
+            else:
+                messages.append({"role": "user", "content": text})
         elif kind == "messages/replace":
             flush_results()
             messages = copy.deepcopy(event.get("messages") or [])

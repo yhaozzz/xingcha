@@ -165,6 +165,36 @@ def test_trace_report_has_summary(sessions_dir):
     assert "message(s)" in report
 
 
+def test_steer_merges_into_current_user_message(sessions_dir):
+    session = Session.new(".")
+    session.append_user_message("first")
+    session.append_steer("second")
+    assert session.messages == [{"role": "user", "content": "first\n\nsecond"}]
+
+
+def test_steer_merges_with_pending_tool_results(sessions_dir):
+    session = Session.new(".")
+    session.append_user_message("go")
+    session.append_assistant_message(
+        [{"type": "tool_use", "id": "t1", "name": "read_file", "input": {}}]
+    )
+    session.append_tool_result("t1", "read_file", "data", False, 1)
+    session.append_steer("also check X")
+
+    last = session.messages[-1]
+    assert last["role"] == "user"
+    assert last["content"][0]["type"] == "tool_result"
+    assert last["content"][1] == {"type": "text", "text": "also check X"}
+
+
+def test_steer_after_assistant_is_new_user_message(sessions_dir):
+    session = Session.new(".")
+    session.append_user_message("go")
+    session.append_assistant_message([{"type": "text", "text": "done"}])
+    session.append_steer("next thing")
+    assert session.messages[-1] == {"role": "user", "content": "next thing"}
+
+
 def test_cli_show_trace(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(session_module, "SESSIONS_DIR", tmp_path)
     session = Session.new(".")

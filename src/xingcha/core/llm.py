@@ -15,7 +15,7 @@ from typing import Any, Callable
 import anthropic
 
 from ..config import ProviderConfig
-from ..errors import LLMError  # re-exported for backwards compatibility
+from ..errors import Cancelled, LLMError  # re-exported for compatibility
 
 
 class _AnthropicLLM:
@@ -72,6 +72,8 @@ class _AnthropicLLM:
                         ):
                             on_text(delta.text)
                 return stream.get_final_message()
+        except Cancelled:
+            raise
         except anthropic.APIError as exc:
             raise LLMError(f"LLM request failed: {exc}") from exc
         except (KeyboardInterrupt, SystemExit):
@@ -93,6 +95,8 @@ class _AnthropicLLM:
             response = self.client.messages.create(
                 **self._kwargs(system, messages, tools, max_tokens)
             )
+        except Cancelled:
+            raise
         except anthropic.APIError as exc:
             raise LLMError(f"LLM request failed: {exc}") from exc
         except (KeyboardInterrupt, SystemExit):

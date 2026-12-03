@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+import threading
 from pathlib import Path
 
 from . import __version__
@@ -24,6 +25,9 @@ commands:
   /compact   force context compaction now
   /trace     show the session event log, usage and tool timings
   /todos     show the current todo list
+
+While running: type 停止 (or stop) to interrupt; /next <text> queues a new
+turn; any other text is a steering reminder delivered on the next step.
 
 anything else is sent to the agent as a task.
 """
@@ -105,7 +109,7 @@ def _banner(cfg, cwd: Path, session: Session, ui: UI) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
-    for stream in (sys.stdout, sys.stderr):
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
         try:
             stream.reconfigure(encoding="utf-8", errors="replace")
         except (AttributeError, ValueError):
@@ -209,6 +213,7 @@ def main(argv: list[str] | None = None) -> int:
     task = " ".join(args.task).strip()
     try:
         if task:
+            agent.reset_cancel()
             try:
                 agent.run(task)
             except KeyboardInterrupt:
@@ -224,18 +229,57 @@ def main(argv: list[str] | None = None) -> int:
 
 
 def _repl(agent: Agent, ui: UI, session: Session) -> int:
-    while True:
+    worker: threading.Thread | None = None
+
+    def run_task(text: str) -> None:
         try:
-            line = input("\n› ").strip()
+            agent.run(text)
+        except Exception as exc:
+            ui.error(str(exc))
+        finally:
+            ui.flush_stream()
+
+    while True:
+        busy = worker is not None and worker.is_alive()
+        prompt = "\n[运行中] › " if busy else "\n› "
+        try:
+            line = input(prompt).strip()
         except EOFError:
             print()
             break
         except KeyboardInterrupt:
-            print()
+            if busy:
+                agent.cancel()
+                ui.warn("正在停止…")
+            else:
+                print()
             continue
         if not line:
             continue
 
+        if busy:
+            lowered = line.lower()
+            if lowered in ("停止", "stop", "/stop"):
+                agent.cancel()
+                ui.warn("正在停止…")
+            elif lowered.startswith("/next "):
+                queued = line[6:].strip()
+                if queued:
+                    agent.followup(queued)
+                    ui.info(f"已排队为下一轮任务：{queued}")
+                else:
+                    ui.warn("用法：/next 下一轮的任务")
+            elif lowered in ("/exit", "/quit", "/q"):
+                agent.cancel()
+                if worker is not None:
+                    worker.join(timeout=5)
+                break
+            else:
+                agent.submit(line)
+                ui.info("已作为补充提醒排队，将在下一步传给模型。")
+            continue
+
+        worker = None
         if line.startswith("/"):
             command = line.split()[0].lower()
             if command in ("/exit", "/quit", "/q"):
@@ -253,8 +297,8 @@ def _repl(agent: Agent, ui: UI, session: Session) -> int:
                 else:
                     ui.warn("nothing to compact")
             elif command == "/trace":
-                for line in session.trace_lines():
-                    print(line)
+                for trace_line in session.trace_lines():
+                    print(trace_line)
             elif command == "/todos":
                 if not session.todos:
                     ui.info("(no todos)")
@@ -269,18 +313,16 @@ def _repl(agent: Agent, ui: UI, session: Session) -> int:
                 ui.warn(f"unknown command: {command}  (/help)")
             continue
 
-        try:
-            agent.run(line)
-        except KeyboardInterrupt:
-            ui.flush_stream()
-            if session.messages and session.messages[-1].get("role") == "user":
-                session.append_assistant_message(
-                    [{"type": "text", "text": "[Interrupted by user]"}],
-                    model=agent.llm.model,
-                )
-            session.save()
-            ui.warn("interrupted")
+        agent.reset_cancel()
+        ui.info(
+            "运行中：停止 中断；/next 下一轮任务；其它文字作为补充提醒"
+        )
+        worker = threading.Thread(target=run_task, args=(line,), daemon=True)
+        worker.start()
 
+    if worker is not None and worker.is_alive():
+        agent.cancel()
+        worker.join(timeout=5)
     session.save()
     ui.info(f"session saved: {session.id}")
     return 0

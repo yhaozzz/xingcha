@@ -61,3 +61,49 @@ def test_question_dividers_and_navigation(tmp_path):
             assert app.is_running
 
     asyncio.run(scenario())
+
+
+def test_tui_routes_busy_input(tmp_path):
+    async def scenario():
+        app = XingchaTUI(_config(), tmp_path, Session.new(tmp_path))
+        async with app.run_test(size=(100, 30)) as pilot:
+            await pilot.pause()
+
+            class FakeAgent:
+                def __init__(self):
+                    self.cancelled = False
+                    self.submitted = []
+                    self.followups = []
+
+                def cancel(self):
+                    self.cancelled = True
+
+                def submit(self, text):
+                    self.submitted.append(text)
+
+                def followup(self, text):
+                    self.followups.append(text)
+
+                def close(self):
+                    pass
+
+            agent = FakeAgent()
+            app.agent = agent
+            app._busy = True
+
+            app.query_one("#input", Input).value = "停止"
+            await pilot.press("enter")
+            await pilot.pause()
+            assert agent.cancelled
+
+            app.query_one("#input", Input).value = "再检查一下"
+            await pilot.press("enter")
+            await pilot.pause()
+            assert agent.submitted == ["再检查一下"]
+
+            app.query_one("#input", Input).value = "/next 下一件事"
+            await pilot.press("enter")
+            await pilot.pause()
+            assert agent.followups == ["下一件事"]
+
+    asyncio.run(scenario())
